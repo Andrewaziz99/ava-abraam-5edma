@@ -66,7 +66,7 @@ Every task's DoD also includes:
   - Deploy the rules and indexes to `5edma-dev`.
 - Acceptance: the rules test suite passes in CI, and the rules and indexes are deployed to dev.
 
-**TASK-005 · Classes: create + list + class hub** · deps: TASK-003, TASK-004 · est: **4 h** · dev A
+**TASK-005 · Classes: create + list + class hub** · deps: TASK-003, TASK-004 · est: **4 h** · dev A · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-006, REQ-007, REQ-008 (UI side) · Stories: US-004, US-005
 - Notes:
   - `lib/data/classes.ts`: create, list with `where ownerUid`, and get.

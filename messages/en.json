@@ -59,6 +59,7 @@
     "delete": "Delete",
     "close": "Close",
     "loading": "Loading…",
+    "comingSoon": "Coming soon.",
     "rename": {
       "aria": "Rename {name}"
     },

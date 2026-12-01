@@ -236,3 +236,49 @@ None (`firebase` was added in TASK-004).
 - Andrew: create the Firebase dev project, enable Email/Password and email enumeration protection, set the 4 env vars locally and in Vercel (Preview), and add the Vercel domains to Authorized domains.
 - TASK-005 replaces `(app)/classes/page.tsx`.
 - Security headers/CSP (architecture §7) are still not in `next.config.ts`; the `connect-src` list there already covers the Auth and Firestore hosts used here.
+
+## 2026-12-01 · TASK-005 · Classes: create + list + class hub
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck, unit tests, build and the browser flow were **not run**; I re-read the code for type errors only. No git repo, so no `feat/TASK-005-classes` branch or commit.
+
+Implements REQ-006, REQ-007, REQ-008 (UI side) · US-004, US-005.
+
+### Files
+- `src/lib/names.ts` (pure): `CLASS_NAME_MAX` (60), `normalizeName` (trim), `nameLength` (code points), `validateName(value, max)` → `err.name.required | err.name.max | null` on the trimmed value, `sortByName(items, locale)` (`Intl.Collator`, `sensitivity: "base"`, returns a new array), `isDocId` (same shape as the rules' `idOk`; a malformed URL ID becomes "not found" instead of a thrown invalid-path error).
+- `src/lib/data/classes.ts`: `createClass(uid, name)` (`addDoc`, fields exactly `name`, `ownerUid`, `createdAt: serverTimestamp()` as the rules require, trims and validates first), `listClasses(uid)` (`where ownerUid == uid`, no `orderBy`), `getClass(id)`. Missing Firebase config throws `app/config-missing`.
+- `src/components/CreateClassDialog.tsx`: native `<dialog>`, field with trim + 1–60 validation on submit, counter hint from 50 characters, spinner while saving, Alert on failure, Esc and Cancel close it, opens the new class on success (`router.push`). No `maxLength` on the input, so 61 characters give the max-length error (US-004).
+- `src/app/(app)/classes/page.tsx` (replaces the TASK-003 placeholder, now a client component): loading skeleton, error Alert + Retry, empty state with "Create class", Collator-sorted list of whole-row links (h-14, truncate, `dir="auto"`, chevron mirrored in RTL). The header "Create class" button shows only when the list is not empty.
+- `src/app/(app)/classes/[classId]/page.tsx`: hub. Header with the class name and back link; 2x2 grid of links: Take attendance (primary), Dashboard, Members, Categories. `permission-denied`, `not-found`, a null doc or a malformed ID show "Class not found" plus a link back; network errors show an Alert + Retry.
+- Placeholders `[classId]/members|categories|attendance|dashboard/page.tsx` via `src/components/ClassSubPagePlaceholder.tsx` (title, back link to the hub, "Coming soon.").
+- `messages/ar.json`, `messages/en.json`: one new key, `common.comingSoon`. Everything else reuses existing keys.
+- `tests/unit/names.test.ts`: validation (empty, spaces-only, 60 ok, 61 rejected, Arabic, emoji, trimming), sorting (A, B, C; case; Arabic; no mutation; stable ties; empty) and `isDocId`.
+
+### How to verify
+```bash
+npm run lint && npm run typecheck && npm test     # expect 7 files; new: names
+npm run build
+npm run format                                    # new files were formatted by hand
+```
+Manual (emulators as in the TASK-003 entry):
+1. Sign up, open `/classes`: empty state and "Create class". Submit empty or spaces-only: "Name is required", nothing created. 61 characters: "Maximum 60 characters". Create "أسرة مارمرقس": the hub opens with that title.
+2. Create "B" then "A": the list shows A, B. Sign up as a second user: the list does not show them.
+3. While signed in as user 2, open user 1's `/classes/<id>`: "Class not found". Same for `/classes/doesnotexist` and `/classes/a%2Fb`.
+4. The hub's four links open placeholders with a working back link. Check Arabic RTL and English LTR at 360 px; the chevrons mirror.
+
+### Known limitations and risks
+- **Not executed.** Main risks: typed `t()` calls with the root translator (keys come from a union or literals), the `useParams<{ classId: string }>()` generic, and `react-hooks` lint rules around effects (state is only set in async callbacks and event handlers, not synchronously in effects).
+- The hub shows Members and Categories as links to sub-routes (`/classes/[id]/members`, `/categories`) rather than the tabs with `?tab=` in design-spec SCR-003. The task text says "links to"; TASK-006/007 can either fill those routes or turn them into tabs on the hub. Needs a decision when TASK-006 starts.
+- Class IDs from `addDoc` are alphanumeric, so `isDocId` never rejects a real class.
+- The hub does not recheck `ownerUid` on the client; the rules do (a foreign class returns permission-denied).
+- No component tests (no testing-library). The dialog, list and hub are covered by the manual steps and QA (TC for US-004/005, incl. the S2 URL test).
+- `createClass` failures map through `dataErrorKey`; `permission-denied` on create is shown as the generic error.
+
+### Issues found in earlier tasks
+None. Nothing in TASK-001..004 looked broken on reading (still not run).
+
+### New dependencies
+None.
+
+### Follow-ups
+- TASK-006/007 fill the members/categories routes; TASK-008 and TASK-010 replace the attendance and dashboard placeholders (delete `ClassSubPagePlaceholder` when the last one is gone).
+- Andrew: run the verification commands for TASK-001..005 together.

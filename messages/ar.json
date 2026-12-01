@@ -59,6 +59,7 @@
     "delete": "حذف",
     "close": "إغلاق",
     "loading": "جارٍ التحميل…",
+    "comingSoon": "قريبًا.",
     "rename": {
       "aria": "تعديل اسم {name}"
     },
