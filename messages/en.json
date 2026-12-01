@@ -1,0 +1,163 @@
+{
+  "app": {
+    "name": "5edma",
+    "tagline": "Track your class attendance simply."
+  },
+  "lang": {
+    "switch": "العربية",
+    "aria": "Change language"
+  },
+  "auth": {
+    "logout": "Log out",
+    "login": {
+      "title": "Log in",
+      "submit": "Log in"
+    },
+    "signup": {
+      "title": "Create account",
+      "submit": "Create account"
+    },
+    "email": "Email",
+    "password": {
+      "label": "Password",
+      "hint": "At least 8 characters"
+    },
+    "toSignup": "No account? Create one",
+    "toLogin": "Already have an account? Log in"
+  },
+  "err": {
+    "email": {
+      "required": "Email is required",
+      "invalid": "Enter a valid email"
+    },
+    "password": {
+      "required": "Password is required",
+      "short": "Password must be at least 8 characters"
+    },
+    "auth": {
+      "invalid": "Incorrect email or password",
+      "emailUsed": "This email is already registered",
+      "tooMany": "Too many attempts. Try again later."
+    },
+    "network": "Connection problem. Check your internet and try again.",
+    "unknown": "Something went wrong. Please try again.",
+    "config": {
+      "title": "App setup is incomplete",
+      "body": "The Firebase settings are missing, so sign-in is unavailable. Contact the app administrator."
+    },
+    "name": {
+      "required": "Name is required",
+      "max": "Maximum {n} characters"
+    }
+  },
+  "common": {
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "save": "Save",
+    "add": "Add",
+    "create": "Create",
+    "delete": "Delete",
+    "close": "Close",
+    "loading": "Loading…",
+    "rename": {
+      "aria": "Rename {name}"
+    },
+    "deleteItem": {
+      "aria": "Delete {name}"
+    }
+  },
+  "classes": {
+    "title": "My classes",
+    "create": "Create class",
+    "dialog": {
+      "title": "New class"
+    },
+    "name": "Class name",
+    "namePlaceholder": "e.g. St. Mark family",
+    "empty": {
+      "title": "You have no classes yet.",
+      "body": "Create your first class to start taking attendance."
+    },
+    "loadError": "Couldn't load your classes."
+  },
+  "class": {
+    "notFound": "Class not found.",
+    "back": "My classes",
+    "takeAttendance": "Take attendance",
+    "dashboard": "Dashboard"
+  },
+  "tabs": {
+    "members": "Members",
+    "categories": "Categories"
+  },
+  "members": {
+    "name": "Member name",
+    "empty": "No members yet. Add the first name above.",
+    "rename": {
+      "title": "Rename member"
+    },
+    "delete": {
+      "title": "Delete \"{name}\"?",
+      "body": "Their attendance records will also be deleted. This can't be undone."
+    }
+  },
+  "categories": {
+    "name": "Category name",
+    "namePlaceholder": "e.g. Liturgy",
+    "empty": "No categories yet. Add one, e.g. Liturgy or Tasbeha.",
+    "duplicate": "Category already exists",
+    "rename": {
+      "title": "Rename category"
+    },
+    "delete": {
+      "title": "Delete category \"{name}\"?",
+      "body": "All attendance recorded in this category will also be deleted. This can't be undone."
+    }
+  },
+  "att": {
+    "title": "Take attendance",
+    "category": "Category",
+    "date": "Date",
+    "new": "New session",
+    "saved": "Saved session — you can edit",
+    "present": "Present",
+    "absent": "Absent",
+    "counter": "Present {p} of {n}",
+    "saving": "Saving…",
+    "saveOk": "Saved",
+    "saveErr": "Not saved. Check your connection and try again. Your marks are kept.",
+    "noMembers": "This class has no members yet.",
+    "noMembersLink": "Add members",
+    "noCategories": "Add a category first (e.g. Liturgy).",
+    "noCategoriesLink": "Add categories",
+    "discard": {
+      "title": "Discard unsaved changes?",
+      "ok": "Discard",
+      "keep": "Keep editing"
+    }
+  },
+  "dash": {
+    "title": "Dashboard",
+    "from": "From",
+    "to": "To",
+    "allCategories": "All categories",
+    "rangeError": "\"From\" must be on or before \"To\"",
+    "sessions": "Sessions: {n}",
+    "col": {
+      "name": "Name",
+      "present": "Present",
+      "absent": "Absent",
+      "pct": "Attendance %"
+    },
+    "empty": "No attendance saved for this period and category.",
+    "export": "Export PDF",
+    "exportDisabled": "Nothing to export"
+  },
+  "print": {
+    "title": "5edma — Attendance report",
+    "class": "Class",
+    "category": "Category",
+    "period": "Period",
+    "printedOn": "Printed on"
+  }
+}

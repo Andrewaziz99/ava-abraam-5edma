@@ -1,11 +1,127 @@
 rules_version = '2';
 
-// Placeholder: deny everything. Real owner-only rules + emulator tests land in TASK-004
-// (draft in docs/04-architecture/architecture.md §3.2).
+// 5edma Firestore security rules (TASK-004). Source: docs/04-architecture/architecture.md §3.2.
+// These rules are the only security boundary (ADR-001: client SDK, no Functions).
+// - Owner-only: every document carries ownerUid; reads/writes require ownerUid == request.auth.uid.
+// - Default deny: any path not matched below (incl. collection-group queries) is denied.
+// - ownerUid is immutable: update rules only allow `name`, or `marks` + `updatedAt`, to change.
+// - Classes are create-only in v0.1 (OQ-2: no rename/delete).
+// Tests: tests/rules/*.test.ts (`npm run test:rules`).
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+
+    function signedIn() {
+      return request.auth != null;
     }
+
+    function isOwner(data) {
+      return signedIn() && data.ownerUid == request.auth.uid;
+    }
+
+    function req() {
+      return request.resource.data;
+    }
+
+    function ownsClass(classId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/classes/$(classId)).data.ownerUid == request.auth.uid;
+    }
+
+    // 1..max characters after trimming (client trims too, lib/validation.ts).
+    function nameOk(max) {
+      return req().name is string
+        && req().name.size() <= max
+        && req().name.trim().size() >= 1;
+    }
+
+    // Create shape shared by class / member / category.
+    function newNamed(max) {
+      return req().keys().hasOnly(['name', 'ownerUid', 'createdAt'])
+        && req().keys().hasAll(['name', 'ownerUid', 'createdAt'])
+        && isOwner(req())
+        && nameOk(max)
+        && req().createdAt == request.time;
+    }
+
+    function renameOnly(max) {
+      return isOwner(resource.data)
+        && req().diff(resource.data).affectedKeys().hasOnly(['name'])
+        && nameOk(max);
+    }
+
+    // Firestore auto-IDs are 20 alphanumeric characters.
+    function idOk(id) {
+      return id is string && id.matches('^[A-Za-z0-9]{1,40}$');
+    }
+
+    // YYYY-MM-DD (Cairo calendar day) and not in the future (BR-07).
+    // timestamp.date() is midnight UTC of that day and request.time is UTC. Cairo is UTC+2 (winter) / UTC+3 (summer),
+    // so a +3 h margin lets "today in Cairo" through from 00:00 Cairo and rejects "tomorrow" (in winter it
+    // lets tomorrow through for the last hour of the Cairo day, 23:00-24:00, an accepted gap).
+    // FALLBACK (architecture §3.2): if the int()/timestamp.date() check ever fails in the emulator,
+    // replace this body with the regex line only and rely on the client-side future-date block.
+    function validDate(d) {
+      let p = d.split('-');
+      return d is string
+        && d.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && timestamp.date(int(p[0]), int(p[1]), int(p[2])) <= request.time + duration.value(3, 'h');
+    }
+
+    function marksOk() {
+      return req().marks is map
+        && req().marks.size() <= 500
+        && req().marks.values().hasOnly([true, false]);
+    }
+
+    match /classes/{classId} {
+      allow read: if isOwner(resource.data);
+      allow create: if newNamed(60);
+      allow update, delete: if false; // out of scope in v0.1 (OQ-2)
+
+      match /members/{memberId} {
+        allow read: if isOwner(resource.data);
+        allow create: if newNamed(80) && ownsClass(classId);
+        allow update: if renameOnly(80);
+        allow delete: if isOwner(resource.data);
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(resource.data);
+        allow create: if newNamed(40) && ownsClass(classId);
+        allow update: if renameOnly(40);
+        allow delete: if isOwner(resource.data);
+      }
+
+      // Document ID = {categoryId}_{date}: one doc per class x category x date (BR-04).
+      match /sessions/{sessionId} {
+        // getDoc on a not-yet-saved session in the caller's own class returns "not exists", not "denied".
+        allow get: if (resource == null && ownsClass(classId))
+          || (resource != null && isOwner(resource.data));
+        // Queries must filter on ownerUid == uid.
+        allow list: if isOwner(resource.data);
+
+        allow create: if isOwner(req())
+          && ownsClass(classId)
+          && req().keys().hasOnly(['ownerUid', 'categoryId', 'date', 'marks', 'updatedAt'])
+          && req().keys().hasAll(['ownerUid', 'categoryId', 'date', 'marks', 'updatedAt'])
+          && idOk(req().categoryId)
+          && validDate(req().date)
+          && sessionId == req().categoryId + '_' + req().date
+          && exists(/databases/$(database)/documents/classes/$(classId)/categories/$(req().categoryId))
+          && marksOk()
+          && req().updatedAt == request.time;
+
+        // Re-save (setDoc) and member-delete cascade (marks.<id> deleteField) are updates.
+        allow update: if isOwner(resource.data)
+          && isOwner(req())
+          && req().diff(resource.data).affectedKeys().hasOnly(['marks', 'updatedAt'])
+          && marksOk()
+          && req().updatedAt == request.time;
+
+        allow delete: if isOwner(resource.data);
+      }
+    }
+
+    // Everything else: denied by default (no catch-all match).
   }
 }

@@ -24,7 +24,7 @@ Every task's DoD also includes:
   - Connect the repo to Vercel so PRs get previews.
 - Acceptance: a clean clone runs with `npm i && npm run dev`, CI is green, the Vercel preview builds, and the README has setup steps.
 
-**TASK-002 · i18n, RTL shell and UI primitives** · deps: TASK-001 · est: **5 h** · dev B
+**TASK-002 · i18n, RTL shell and UI primitives** · deps: TASK-001 · est: **5 h** · dev B · status: **Implemented, unverified (commands not run; see dev-log)**
 - Implements: REQ-029, REQ-030, REQ-031, NFR-002, NFR-006 · Stories: US-014
 - Notes:
   - next-intl without routing, using a `NEXT_LOCALE` cookie (default `ar`).
@@ -38,7 +38,7 @@ Every task's DoD also includes:
   - Dates show as DD/MM/YYYY with 0–9 digits in both languages.
   - Focus is visible and touch targets are at least 44 px.
 
-**TASK-003 · Firebase init + auth (sign up, log in, log out, guard)** · deps: TASK-001, TASK-002 · est: **5 h** · dev A
+**TASK-003 · Firebase init + auth (sign up, log in, log out, guard)** · deps: TASK-001, TASK-002 · est: **5 h** · dev A · status: **Done (pending review/QA); implemented, unverified (no shell: lint, typecheck, tests, build and the auth flow were not run; see dev-log)**
 - Implements: REQ-001…005 · Stories: US-001, US-002, US-003
 - Notes:
   - `lib/firebase.ts` (`initializeAuth` with `browserLocalPersistence`, memory-only Firestore cache, emulator flag).
@@ -49,7 +49,7 @@ Every task's DoD also includes:
 - Acceptance:
   - All scenarios of US-001, US-002 and US-003 pass, including: wrong password shows a generic message, `/classes` while logged out redirects to Login, and Back after logout shows no data.
 
-**TASK-004 · Firestore rules + indexes + emulator tests** · deps: TASK-001 · est: **5 h** · dev B
+**TASK-004 · Firestore rules + indexes + emulator tests** · deps: TASK-001 · est: **5 h** · dev B · status: **Implemented, unverified (rules tests not run; deploy to dev pending, manual by Andrew; see dev-log)**
 - Implements: REQ-008, NFR-001 (BR-02) · Stories: US-005 (direct access blocked)
 - Notes:
   - Finalise `firestore.rules` and `firestore.indexes.json` from architecture §3.
