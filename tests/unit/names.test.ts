@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  CATEGORY_NAME_MAX,
   CLASS_NAME_MAX,
+  isDuplicateName,
   isDocId,
   nameLength,
   normalizeName,
@@ -74,5 +76,48 @@ describe("isDocId", () => {
 
   it.each(["", "a/b", "a_b", "a b", "..", "a".repeat(41), undefined, null, 5])("rejects %j", (v) => {
     expect(isDocId(v)).toBe(false);
+  });
+});
+
+describe("category name (1..40, rules newNamed(40))", () => {
+  it("accepts 40 and rejects 41 characters", () => {
+    expect(validateName("a".repeat(40), CATEGORY_NAME_MAX)).toBeNull();
+    expect(validateName("a".repeat(41), CATEGORY_NAME_MAX)).toBe("err.name.max");
+  });
+});
+
+describe("isDuplicateName (BR-03)", () => {
+  const list = [
+    { id: "c1", name: "التسبحة" },
+    { id: "c2", name: "Liturgy" },
+  ];
+
+  it("ignores surrounding whitespace", () => {
+    expect(isDuplicateName(" التسبحة ", list)).toBe(true);
+  });
+
+  it("is case-insensitive", () => {
+    expect(isDuplicateName("liturgy", list)).toBe(true);
+    expect(isDuplicateName("LITURGY", list)).toBe(true);
+  });
+
+  it("allows a new name", () => {
+    expect(isDuplicateName("Tasbeha", list)).toBe(false);
+  });
+
+  it("is false for an empty list", () => {
+    expect(isDuplicateName("Liturgy", [])).toBe(false);
+  });
+
+  it("does not compare with the item being renamed", () => {
+    expect(isDuplicateName("LITURGY", list, "c2")).toBe(false);
+  });
+
+  it("still catches another item when renaming", () => {
+    expect(isDuplicateName("liturgy", list, "c1")).toBe(true);
+  });
+
+  it("does not treat inner whitespace differences as equal", () => {
+    expect(isDuplicateName("Bible  study", [{ id: "x", name: "Bible study" }])).toBe(false);
   });
 });

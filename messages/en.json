@@ -93,6 +93,7 @@
   },
   "members": {
     "name": "Member name",
+    "add": "Add member",
     "empty": "No members yet. Add the first name above.",
     "rename": {
       "title": "Rename member"
@@ -104,6 +105,7 @@
   },
   "categories": {
     "name": "Category name",
+    "add": "Add category",
     "namePlaceholder": "e.g. Liturgy",
     "empty": "No categories yet. Add one, e.g. Liturgy or Tasbeha.",
     "duplicate": "Category already exists",

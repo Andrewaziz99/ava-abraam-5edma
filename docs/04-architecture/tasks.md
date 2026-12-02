@@ -75,7 +75,7 @@ Every task's DoD also includes:
   - `permission-denied` or a missing class shows a "Class not found" state.
 - Acceptance: US-004 and US-005 scenarios pass, including the S2 URL access test.
 
-**TASK-006 · Members: add, list, rename, delete (cascade)** · deps: TASK-005 · est: **5 h** · dev B
+**TASK-006 · Members: add, list, rename, delete (cascade)** · deps: TASK-005 · est: **5 h** · dev B · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-009…012, BR-08, BR-10 · Stories: US-006, US-007
 - Notes:
   - `lib/data/members.ts`.
@@ -86,7 +86,7 @@ Every task's DoD also includes:
 
 ## Sprint 2 — Thu 3 Dec → Sat 5 Dec · goal: categories, attendance, dashboard, PDF, production-ready (demo: full v0.1 flow on the prod URL)
 
-**TASK-007 · Categories: add, rename, delete (cascade)** · deps: TASK-005 · est: **4 h** · dev A
+**TASK-007 · Categories: add, rename, delete (cascade)** · deps: TASK-005 · est: **4 h** · dev A · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-013, REQ-014, REQ-015, BR-03, BR-08 · Stories: US-008, US-009
 - Notes:
   - `lib/data/categories.ts`.
@@ -94,7 +94,7 @@ Every task's DoD also includes:
   - Delete goes through ConfirmDialog, then batch-deletes sessions `where categoryId == id`, then deletes the category.
 - Acceptance: US-008 and US-009 scenarios pass. After a rename, dashboard counts are unchanged under the new name.
 
-**TASK-008 · Attendance: take + edit session** · deps: TASK-006, TASK-007 · est: **7 h** · dev A
+**TASK-008 · Attendance: take + edit session** · deps: TASK-006, TASK-007 · est: **7 h** · dev A · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-016…021, BR-04, BR-05, BR-07 · Stories: US-010, US-011
 - Notes:
   - Pickers: category and date. The date defaults to `todayCairo()` and uses `max=today`.
@@ -107,7 +107,7 @@ Every task's DoD also includes:
   - Re-saving the same class × category × date produces one document.
   - Saving 100 members takes under 2 s.
 
-**TASK-009 · Dashboard aggregation (pure fn + unit tests)** · deps: TASK-001 · est: **3 h** · dev B
+**TASK-009 · Dashboard aggregation (pure fn + unit tests)** · deps: TASK-001 · est: **3 h** · dev B · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-024, REQ-025, BR-06 · Stories: US-012
 - Notes: `lib/dashboard.ts` `aggregate(members, sessions, locale)` → rows + sessionCount, per architecture §4.
 - Acceptance: Vitest covers:

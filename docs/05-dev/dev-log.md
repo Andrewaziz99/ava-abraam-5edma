@@ -282,3 +282,192 @@ None.
 ### Follow-ups
 - TASK-006/007 fill the members/categories routes; TASK-008 and TASK-010 replace the attendance and dashboard placeholders (delete `ClassSubPagePlaceholder` when the last one is gone).
 - Andrew: run the verification commands for TASK-001..005 together.
+
+## 2026-12-02 · TASK-006 · Members: add, list, rename, delete (cascade)
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck, unit tests, build and the browser flow were **not run**. I re-read the code for type errors only. No git repo, so no `feat/TASK-006-members` branch or commit.
+
+Implements REQ-009…012, BR-08, BR-10 · US-006, US-007.
+
+### Files
+- `src/lib/batch.ts` (pure): `BATCH_LIMIT = 450` and `chunk(items, size = 450)`. It throws `RangeError` for a size that is not a positive integer.
+- `src/lib/names.ts`: added `MEMBER_NAME_MAX = 80` (same as `newNamed(80)` and `renameOnly(80)` for members in `firestore.rules`) and `MEMBER_NAME_COUNTER_FROM = 70`.
+- `src/lib/data/members.ts`:
+  - `listMembers(classId, uid)`: `where ownerUid == uid` on `classes/{classId}/members`.
+  - `addMember(classId, uid, name)`: `addDoc` with fields exactly `name`, `ownerUid`, `createdAt: serverTimestamp()`. It trims and validates 1..80 first.
+  - `renameMember(classId, memberId, name)`: `updateDoc({ name })` only, which is what `renameOnly` allows.
+  - `deleteMember(classId, uid, memberId)`: queries sessions (`ownerUid == uid`), keeps those whose `marks` has the member as an own key, and in chunks of at most 450 runs `writeBatch.update(ref, { "marks.<id>": deleteField(), updatedAt: serverTimestamp() })`. It deletes the member last. A retry after a partial failure is safe.
+  - IDs are checked with `isDocId` before building paths.
+- `src/app/(app)/classes/[classId]/members/page.tsx` (replaces the placeholder, now a client component):
+  - It loads `getClass` first, then the members. A members query on a foreign class returns an empty list, not permission-denied, so this keeps the "Class not found" behaviour (US-005 S2).
+  - Add form: label "Member name", `dir="auto"`, trim and 1..80 validation, counter from 70 characters, duplicates allowed. The input is cleared and refocused after an add.
+  - List: sorted with `sortByName(members, locale)`. Each row shows the name (truncated, `title`, `dir="auto"`), a rename icon button and a delete icon button (44 px, aria-labels from `common.rename.aria` and `common.deleteItem.aria`).
+  - Inline rename: the row turns into an input with Save and Cancel. Enter saves, Esc cancels, and validation is the same. An unchanged name makes no write. On failure a toast appears and the typed value stays.
+  - Delete: `ConfirmDialog` (destructive, focus on Cancel, busy state). Cancel changes nothing. On failure the member stays and a toast shows the error.
+  - Empty state: `members.empty` plus an "Add member" button that focuses the input.
+  - Loading skeleton, error + Retry, and the "Class not found" state.
+- `messages/ar.json`, `messages/en.json`: one new key, `members.add` ("Add member" / "إضافة مخدوم"). Everything else reuses existing keys.
+- `tests/unit/batch.test.ts`: empty input, one chunk, the split, an exact multiple (no empty trailing chunk), the default 450 (451 and 900 items), no mutation, and invalid sizes. The Firestore calls themselves are not unit-tested (no emulator run).
+
+### How to verify
+```bash
+npm run lint && npm run typecheck && npm test     # expect 8 files; new: batch
+npm run build
+npm run format                                    # new files were formatted by hand
+```
+Manual (emulators as in the TASK-003 entry, or the dev project):
+1. Open a class, then Members: the empty state shows. "Add member" focuses the input. Submit empty or spaces-only: "Name is required". Add "مينا عادل" twice: both are listed. 81 characters: "Maximum 80 characters".
+2. Add "B", "A", "ب", "أ": the order follows the locale (switch the language and check it). Reload: the data persists.
+3. Rename a member: Save updates the row. Empty name: error. Esc cancels.
+4. Take attendance for a member in a session (needs TASK-008; until then, create a session doc in the emulator UI with `marks.<memberId>: true`). Delete that member and confirm: the member is gone and `marks.<memberId>` is removed from the session. `updatedAt` changes. Cancel changes nothing.
+5. As another user, open `/classes/<id>/members` of the first user's class: "Class not found".
+6. Check RTL and LTR at 360 px.
+
+### Known limitations and risks
+- **Not executed.** Main risks: `ref` passed through `TextField` (relies on React 19 `ref` as a prop, the same pattern as `Button` in `ConfirmDialog`), `autoFocus` lint rules, and typed `t()` calls with ICU arguments.
+- The cascade is not atomic across batches: a failure partway leaves the member listed with some sessions already cleaned. Retrying is safe (the architecture accepts this).
+- The cascade loads all of the class's sessions for the owner (one year of data at about 100 sessions is fine; a very large history is read-heavy). Acceptable at v0.1 volume.
+- The session `update` rule requires `marksOk()` on the result and `updatedAt == request.time`; the batch uses `serverTimestamp()`, so this should pass. It is untested against the emulator. `tests/rules` already covers the `deleteField` cascade update.
+- Members are shown on their own route (`/classes/[id]/members`) as decided by TASK-005's hub links, not as tabs. This is a deviation from the SCR-003 wording and was not changed.
+- The row actions are icon buttons, not the "rename dialog" mentioned in the SCR-003 state list; the task text asks for inline rename.
+- The add form is a single input with a button beside it. At 360 px the label height is assumed (`mt-7` aligns the button); check visually.
+- No component tests (no testing-library). Attendance and Dashboard absence after a delete must be re-checked once TASK-008 and TASK-010 land.
+
+### Issues found in earlier tasks
+None found on reading.
+
+### New dependencies
+None.
+
+### Follow-ups
+- Andrew: run the verification commands for TASK-001..006 together.
+- TASK-007 can copy the members page structure for categories (add form, inline rename, ConfirmDialog).
+
+## 2026-12-02 · TASK-007 · Categories: add, rename, delete (cascade)
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck, unit tests, build and the browser flow were **not run**. I re-read the code for type errors only. No git repo, so no branch or commit.
+
+Implements REQ-013…015, BR-03, BR-08 · US-008, US-009.
+
+### Files
+- `src/lib/names.ts`: added `CATEGORY_NAME_MAX = 40` (same as `newNamed(40)` / `renameOnly(40)` for categories in `firestore.rules`), `CATEGORY_NAME_COUNTER_FROM = 30`, and the pure `isDuplicateName(name, existing, exceptId?)`: trimmed, `toLocaleLowerCase` comparison against the list; `exceptId` skips the category being renamed so a case-only change of its own name is allowed.
+- `src/lib/data/categories.ts`:
+  - `listCategories(classId, uid)`: `where ownerUid == uid`.
+  - `addCategory`: `addDoc` (auto-ID, as the rules require) with fields exactly `name`, `ownerUid`, `createdAt: serverTimestamp()`; trims and validates 1..40.
+  - `renameCategory`: `updateDoc({ name })` only. Sessions reference the ID, so counts are unchanged after a rename.
+  - `deleteCategory`: queries sessions `ownerUid == uid AND categoryId == id`, batch-deletes in chunks of at most 450 (`chunk` from `batch.ts`), then deletes the category last. A retry after a partial failure is safe.
+- `src/app/(app)/classes/[classId]/categories/page.tsx` (replaces the placeholder): same structure as the members page. It reads the class first ("Class not found" for a foreign class), has an add form with a placeholder and counter from 30 characters, a locale-sorted list, inline rename (Enter/Esc), delete through `ConfirmDialog`, the empty state, and loading/error/retry. A duplicate shows `categories.duplicate` inline on add and on rename. No default categories are seeded.
+- `messages/ar.json`, `messages/en.json`: one new key, `categories.add`. The other category keys already existed.
+- `tests/unit/names.test.ts`: category max 40/41, and `isDuplicateName` (whitespace, case, Arabic, new name, empty list, `exceptId`, another item while renaming, inner whitespace).
+
+### How to verify
+```bash
+npm run lint && npm run typecheck && npm test
+npm run build
+```
+Manual:
+1. Open a class, then Categories: the empty state shows. Add "القداس": it is listed. Add " القداس " or "liturgy" after "Liturgy": "Category already exists". 41 characters: "Maximum 40 characters".
+2. Rename a category (Enter saves, Esc cancels). Renaming to another category's name shows the duplicate error.
+3. With a session saved for the category (needs TASK-008, or create a session doc in the emulator UI with the right `categoryId`), delete the category and confirm: the sessions and the category are gone. Cancel changes nothing.
+4. As another user, open the URL of someone else's class: "Class not found".
+
+### Known limitations and risks
+- **Not executed.** Same risks as TASK-006 (`ref` through `TextField`, `autoFocus` lint rule, typed `t()` with ICU arguments). `FieldError` mixes `NameError` with `"categories.duplicate"`; both are valid message keys.
+- The sessions query uses two equality filters, which should use automatic index merging (architecture §4); not tested against the real project. If Firestore asks for an index, the console error will show a link.
+- The duplicate check runs only against the loaded list, so two open tabs can still create duplicates (accepted in the architecture; rules cannot enforce it).
+- The cascade is not atomic across batches. Retrying is safe.
+- Categories are on their own route, not a tab (same deviation as TASK-006).
+- Attendance and Dashboard absence after a delete must be re-checked once TASK-008 and TASK-010 land.
+
+### Issues found in earlier tasks
+None found on reading.
+
+### New dependencies
+None.
+
+### Follow-ups
+- Andrew: run the verification commands for TASK-001..007 together.
+
+## 2026-12-02 · TASK-009 · Dashboard aggregation (pure function + unit tests)
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck and Vitest were **not run**. I re-read the code and the expected values by hand only. No git repo, so no branch or commit.
+
+Implements REQ-024, REQ-025, BR-06 · US-012 (logic only; the UI is TASK-010).
+
+### Files
+- `src/lib/dashboard.ts` (pure, no Firebase import):
+  - `aggregate(members, sessions, locale)` → `{ rows, sessionCount }`. Row = `{ id, name, present, absent, pct }`. `sessionCount = sessions.length`.
+  - `pct` is `number | null`. `null` means no records, and the UI renders "–" (BR-06). A member with 0 present / n absent is `0`, not null.
+  - Starts one row per current member, counts `true`/`false` marks only, and ignores IDs that are not current members. A `Map` is used, so keys like `constructor` are not picked up. Non-boolean values are ignored.
+  - Rows are sorted with the existing `sortByName` (`Intl.Collator`, `sensitivity: "base"`) from `lib/names.ts`.
+  - `percentage(present, absent)` is exported (`Math.round(present / total * 100)`, so halves round up).
+  - Inputs are not mutated. `DashboardSession` only needs `marks`, so TASK-010 can pass the Firestore docs mapped to that shape.
+- `tests/unit/dashboard.test.ts`: 3 present / 1 absent = 75; no records = null (also no sessions, no members); 0% vs null; 100%; rounding (1/3 = 33, 2/3 = 67, 12.5 = 13, 62.5 = 63); unknown member IDs ignored; prototype-key IDs ignored; a member added later is not penalised (and one added after all sessions is null); several members independent; non-boolean marks ignored; no mutation; Arabic sort order, English case-insensitive sort, and counts stay with the right member after sorting.
+
+### How to verify
+```bash
+npm test -- dashboard     # all tests in tests/unit/dashboard.test.ts
+npm run lint && npm run typecheck && npm run format
+```
+
+### Known limitations and risks
+- **Not executed.** The Arabic sort test needs Node with full ICU (the default in current Node). `tests/unit/names.test.ts` already depends on the same behaviour.
+- "–" is not produced here. TASK-010 must render `pct === null` as "–" and the number otherwise (with `%`).
+- The function trusts the caller to pass sessions already filtered by date range and category (architecture section 4).
+
+### Issues found in earlier tasks
+None. I did not touch any other source file.
+
+### New dependencies
+None.
+
+### Follow-ups
+- TASK-010 consumes `aggregate`; Export PDF is disabled when `sessionCount === 0`.
+
+## 2026-12-02 · TASK-008 · Attendance: take + edit session
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck, unit tests, build and the browser flow were **not run**. I re-read the code for type errors only. No git repo, so no branch or commit.
+
+Implements REQ-016…021, BR-04, BR-05, BR-07 · US-010, US-011.
+
+### Files
+- `src/lib/attendance.ts` (new, pure, no Firebase import): `sessionId(categoryId, date)` = `{categoryId}_{date}`; `isIsoDate` (real calendar date); `isSelectableDate(value, today)` (valid and not after today); `initialMarks(memberIds, saved|null)` (one entry per current member; missing = absent; stale IDs dropped); `buildMarks` (the map that is stored: exactly one boolean per current member); `countPresent`; `isDirty(memberIds, marks, baseline)`; `parseStoredMarks`.
+- `src/lib/data/sessions.ts` (new): `getSessionMarks(classId, categoryId, date)` (one `getDoc`; null when not saved) and `saveSession(classId, uid, categoryId, date, marks)` (one `setDoc` with exactly `{ ownerUid, categoryId, date, marks, updatedAt: serverTimestamp() }` on `sessions/{categoryId}_{date}`). This matches the create keys and the update rule (`diff` only `marks` + `updatedAt`; `ownerUid`, `categoryId`, `date` are rewritten with the same values, so they are not in the diff). Re-saving overwrites the same document. Because `setDoc` replaces the whole map, marks of deleted members disappear on the next save.
+- `src/app/(app)/classes/[classId]/attendance/page.tsx` (replaces the placeholder): reads the class (foreign or missing = "Class not found"), members and categories. Category `<select>` (first by name preselected) and `<input type=date max=today>` (default `todayCairo()`). A typed empty or future date is ignored. Rows are `button role="switch" aria-checked`, min height 56 px, name plus a state pill with a symbol (not colour alone). Badge "New session" / "Saved session". Sticky bottom bar with "Present p of n" (Western digits) and Save (spinner, disabled while saving). Success toast keeps the screen and flips the badge to saved. Failure: error toast, marks kept, Save enabled again. No categories and/or no members: alert plus link to `/classes/[id]/categories` / `/members`. Changing category or date with unsaved marks opens the "Discard unsaved changes?" `ConfirmDialog` (Keep editing / Discard); the selects stay on the old value until Discard.
+- `tests/unit/attendance.test.ts` (new): session ID, date validity and the future-date block, default absent, member added later is absent, stale marks dropped, 100-member map, present count, dirty detection, stored-marks parsing.
+- Messages: no new keys needed; all `att.*` keys already existed in `ar.json` and `en.json` and are used as they are.
+
+### How to verify
+```bash
+npm run lint && npm run typecheck && npm test -- attendance
+npm run build
+npm run test:rules   # sessions rules (unchanged)
+```
+Manual (real dev project):
+1. With members and a category, open Attendance: badge "New session", everyone Absent, counter "Present 0 of n". Tap two rows, Save: success toast, badge "Saved session", `sessions/{categoryId}_{today}` exists with `marks` for every member.
+2. Reload: the same marks load. Toggle one, Save again: still one document, `updatedAt` changes.
+3. Toggle a row, then change the category or the date: the discard dialog shows. "Keep editing" leaves everything as is. "Discard" switches and loads that session. Without a toggle, switching asks nothing.
+4. Add a member in Members, return: the new member is Absent in a saved session (badge still "Saved", the counter counts them as absent).
+5. Date: tomorrow is not selectable in the picker. A class with no categories or no members shows the alert and link.
+6. Offline (DevTools Network offline), toggle, Save: error toast, marks still there; go online, Save works.
+7. Delete a member then reopen a saved session: the member is gone from the list (closes the TASK-006 re-check for Attendance).
+
+### Known limitations and risks
+- **Not executed.** Risks to check first: the `react-hooks/set-state-in-effect` lint rule (the session effect calls `setSession({ status: "loading" })` at its start); the `eslint-disable-next-line react-hooks/exhaustive-deps` comment in the first effect (it deliberately leaves out `locale`; remove it if lint reports it unused); `useMemo` ordering with `state`.
+- Offline: without Firestore persistence a `setDoc` does not reject, it waits. `saveSession` therefore fails immediately when `navigator.onLine === false` and after 15 s (`SAVE_TIMEOUT_MS`) otherwise, with code `unavailable`. The SDK may still send the queued write once the connection returns (same marks the user saw), so a user who retries may write twice; the result is the same single document.
+- All save errors show the one `att.saveErr` message (no per-code text).
+- Rules limit `marks` to 500 members; a class above that cannot save (shows the generic save error). Not in the SRS limits; flag to Andrew if a class could exceed it.
+- Winter rule gap (tomorrow allowed 23:00-24:00 Cairo) is blocked client-side by `max=today` and `isSelectableDate`. `today` is fixed when the page mounts, so a screen left open past midnight keeps the old day until reopened.
+- Members and categories are loaded once per visit; changes made in another tab are not seen until reload. Switching the language does not reload data or drop marks.
+- `ClassSubPagePlaceholder` is still used by the dashboard placeholder (TASK-010); delete it there.
+- No component tests (no testing-library); only the pure logic is unit-tested.
+
+### Issues found in earlier tasks
+None found on reading.
+
+### New dependencies
+None.
+
+### Follow-ups
+- Andrew: run the verification commands for TASK-001..008 together, and the rules emulator tests.
+- TASK-012: check the sticky bar and the 56 px rows at 360 px in RTL and with large text.
