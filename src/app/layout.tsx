@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { InstallButton } from "@/components/InstallButton";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import { ToastProvider } from "@/components/Toast";
 import { TIME_ZONE, localeDir } from "@/i18n/config";
@@ -39,6 +40,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <NextIntlClientProvider locale={locale} messages={messages} timeZone={TIME_ZONE}>
           <ToastProvider>
             <AuthProvider>{children}</AuthProvider>
+            <InstallButton />
           </ToastProvider>
         </NextIntlClientProvider>
       </body>

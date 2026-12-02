@@ -67,6 +67,11 @@
       "aria": "Delete {name}"
     }
   },
+  "install": {
+    "button": "Install app",
+    "dismiss": "Hide the install button for 7 days",
+    "iosSteps": "Tap Share, then Add to Home Screen."
+  },
   "classes": {
     "title": "My classes",
     "create": "Create class",

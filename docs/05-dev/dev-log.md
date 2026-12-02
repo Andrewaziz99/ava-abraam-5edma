@@ -687,3 +687,32 @@ Request: "beside the name I need to check the attended category; remove the cate
 - The page and `saveSessions` have no automated tests (need the emulator). The bottom-bar counter text changed meaning (total checks, not present of N).
 - A saved session whose category was later deleted is ignored by the grid (cascade deletes it anyway).
 - TCs for REQ-016..020/032 in `docs/06-qa` were not updated (QA's job).
+
+## CR-006 · Floating "Install app" button (2026-12-03)
+
+Request: "need to add floating button for installing the app." (REQ-045, REQ-046, US-018). No shell: nothing was run (no lint, typecheck, test, build). No git branch. CR-004 / offline tasks untouched.
+
+### What changed
+- `src/lib/install.ts` (new, pure, no globals): `isStandalone`, `isIos` (UA, or MacIntel + touch for iPadOS), `isDismissed(now, stored)` (bad/absurd values = not dismissed), `dismissUntil(now)` (now + 7 days), key and constant.
+- `tests/unit/install.test.ts` (new): the four functions.
+- `src/components/InstallButton.tsx` (new, client): standalone/iOS detection and the dismissal flag go through `useSyncExternalStore` (server snapshot renders nothing, so no hydration mismatch). `beforeinstallprompt` / `appinstalled` listeners are in an effect that only calls setState inside the callbacks. Click on Chromium: `prompt()`, await `userChoice`, event discarded (button hides). iOS: native `<dialog>` with the localized steps. Dismiss "x" (44 px, aria-label) stores the "hidden until" timestamp in localStorage (try/catch, in-memory fallback). `print:hidden`.
+- `src/app/layout.tsx`: mounts `<InstallButton />` inside the providers.
+- Messages (en, ar): new `install` block (`button`, `dismiss`, `iosSteps`); `common.close` reused.
+
+### Placement decision
+Fixed at `end-4` (RTL-aware) with `bottom-[calc(6rem+env(safe-area-inset-bottom))]` on every page. The sticky Save bar is about 68 px, so 96 px always clears it; no per-page logic or CSS variable. z-40: under toasts (z-50) and the dialog top layer. Trade-off: on pages without a bottom bar the button floats slightly higher than strictly needed.
+
+### How to test manually (production build: `npm run build && npm start` over HTTPS or localhost)
+1. Android Chrome: the button appears; tap it, accept the system prompt, the app installs and the button disappears. Cancel the prompt: the button hides until the next page load/event.
+2. iOS Safari (iPhone and iPad): the button shows; tap it, the dialog says "Tap Share, then Add to Home Screen" (ar and en); Close and Esc close it.
+3. Open the installed app (standalone): no button. Desktop Firefox: no button.
+4. Tap "x": the button disappears and stays hidden after reload; in DevTools set `5edma.installDismissedUntil` to a past number: it returns. Private mode: no crash.
+5. Attendance page at 360 px, RTL (ar) and LTR (en): the button sits at the end corner above the Save bar and never covers Save. Toasts and dialogs stay on top. Print preview: hidden. Keyboard: Tab reaches both buttons with a visible focus ring.
+6. `npm run dev`: no console errors, no hydration warning.
+
+### Known limitations and risks
+- Not executed. Check first: `npm run lint` (set-state-in-effect: no setState in effect bodies, only in listeners), typecheck, `npm test`, `npm run build`. `tests/unit/messages.test.ts` should confirm ar/en key parity.
+- If `beforeinstallprompt` fires before React hydrates, the event is missed until the next navigation/reload (the layout mounts early, so rare).
+- After the Chromium prompt is cancelled the event is spent; the button returns only when the browser fires a new event.
+- iOS Chrome/Firefox (WebKit) also get the Safari instructions; the Share menu wording is the same on current iOS.
+- The component has no automated test (pure logic is tested).

@@ -446,3 +446,46 @@ Scenario: Different sessions on two devices do not conflict
   Then both sessions are kept
 ```
 Edge cases: indicator on Login page hidden; N = 0 never shown as "0 changes"; Arabic plural text for N; failure list empty state; long failure reasons; retry while offline stays queued; permissions (rejected = permission denied).
+
+## Epic I — Install button (added by CR-006)
+
+**US-018** · As a servant, I want a floating "Install app" button, so that I can install 5edma on my device easily. [REQ-045, REQ-046] [Should]
+```
+Scenario: Install on Chrome Android via the button
+  Given I use Chrome on Android and the app is installable and not installed
+  Then a floating "Install app" button shows at the bottom end corner
+  When I tap it
+  Then the native install dialog opens
+  When I accept
+  Then the app installs and the button disappears
+
+Scenario: iOS instructions dialog
+  Given I use iOS Safari and the app is not installed
+  When I tap "Install app"
+  Then a dialog shows "Tap Share, then Add to Home Screen" in my language
+  And I can close it with the button, backdrop or Esc
+
+Scenario: Hidden when installed or standalone
+  Given the app runs with display-mode standalone (or navigator.standalone)
+  Then the button is not shown
+  And after an appinstalled event it is removed without reload
+
+Scenario: Dismissal remembered for 7 days
+  Given the button is shown
+  When I dismiss it
+  Then it stays hidden after reload for 7 days
+  And it can show again after 7 days if still installable
+
+Scenario: No overlap with the Save bar
+  Given I am on the attendance screen with the sticky Save bar
+  Then the button sits above the Save bar and does not cover Save or any member checkbox action
+
+Scenario: Hidden in print
+  When I print the dashboard
+  Then the button is not in the printout
+
+Scenario: Unsupported browser
+  Given a browser that cannot install the app
+  Then no button is shown
+```
+Edge cases: RTL puts the button bottom-left, LTR bottom-right; long Arabic label does not overflow at 320 px; offline (still shown if installable); prompt used once (after cancel, button stays until dismissed); storage blocked (shown each visit); keyboard and screen reader reach it (accessible name); permissions: shown on Login too.
