@@ -120,6 +120,10 @@
   "att": {
     "title": "تسجيل الحضور",
     "category": "الفئة",
+    "categoriesSelected": "تم اختيار {n}",
+    "selectCategory": "اختر الفئات",
+    "selectCategoryHint": "اختر فئة واحدة على الأقل لتسجيل الحضور.",
+    "overwriteNotice": "الحفظ سيستبدل الحضور المحفوظ للفئات: {names}",
     "date": "التاريخ",
     "new": "جلسة جديدة",
     "saved": "جلسة محفوظة — يمكنك التعديل",
@@ -144,6 +148,7 @@
     "from": "من",
     "to": "إلى",
     "allCategories": "كل الفئات",
+    "categoriesSelected": "تم اختيار {n}",
     "rangeError": "يجب أن يكون تاريخ «من» قبل تاريخ «إلى» أو في نفس اليوم",
     "sessions": "عدد الجلسات: {n}",
     "col": {

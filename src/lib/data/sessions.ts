@@ -1,11 +1,15 @@
 // Sessions data layer (architecture §3, REQ-016..021, BR-04, BR-05, BR-07). Client SDK only; the rules are the boundary.
 // Path: classes/{classId}/sessions/{categoryId}_{date} with fields exactly
 // { ownerUid, categoryId, date, marks, updatedAt }. Re-saving the same class x category x date overwrites one document.
-import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import { isIsoDate, parseStoredMarks, sessionId, type Marks } from "../attendance";
+import type { DashboardSession } from "../dashboard";
 import { CONFIG_MISSING_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { isDocId } from "../names";
+
+/** A session as listed for the dashboard: its category (for client-side filtering) and marks. */
+export type ListedSession = DashboardSession & { categoryId: string };
 
 /** A write that gets no answer (offline) is treated as failed after this long, so the UI can keep the marks and retry. */
 export const SAVE_TIMEOUT_MS = 15_000;
@@ -35,24 +39,79 @@ export async function getSessionMarks(classId: string, categoryId: string, date:
 }
 
 /**
- * Saves the session with one `setDoc` (create or overwrite). `marks` must already hold one boolean per
- * current member (`buildMarks`). `updatedAt` is the server time, as the rules require (`== request.time`).
- * Offline: rejects with code `unavailable` (immediately when the browser is offline, or after SAVE_TIMEOUT_MS).
- * The queued write may still be applied later by the SDK; it carries the same marks the user saw.
+ * Sessions of a class in [from, to] (inclusive, `YYYY-MM-DD`) (architecture section 4).
+ * Equality on `ownerUid` (required by the list rule) + range on `date`; served by the composite index
+ * (ownerUid, date). Category filtering (CR-001, multi-select) is done by the caller on the client using the
+ * returned `categoryId`, so no extra index is needed. Returns only what the dashboard needs.
  */
-export async function saveSession(
+export async function listSessions(
   classId: string,
   uid: string,
-  categoryId: string,
+  from: string,
+  to: string,
+): Promise<ListedSession[]> {
+  if (!isDocId(classId)) invalid("Invalid class ID", "app/invalid-id");
+  if (!isIsoDate(from) || !isIsoDate(to) || from > to) invalid("Invalid date range", "app/invalid-date");
+
+  const constraints = [where("ownerUid", "==", uid), where("date", ">=", from), where("date", "<=", to)];
+  const snap = await getDocs(query(collection(requireDb(), "classes", classId, "sessions"), ...constraints));
+  return snap.docs.map((d) => {
+    const data = d.data();
+    return {
+      categoryId: typeof data.categoryId === "string" ? data.categoryId : "",
+      marks: parseStoredMarks(data.marks) ?? {},
+    };
+  });
+}
+
+/**
+ * CR-002: which of the given categories already have a saved session on `date`.
+ * Fetches each session with `getDoc` in parallel. Result maps categoryId -> saved marks, or null when
+ * that session does not exist yet.
+ */
+export async function getExistingSessions(
+  classId: string,
+  categoryIds: readonly string[],
+  date: string,
+): Promise<Record<string, Marks | null>> {
+  const ids = [...new Set(categoryIds)];
+  const entries = await Promise.all(
+    ids.map(async (categoryId) => [categoryId, await getSessionMarks(classId, categoryId, date)] as const),
+  );
+  return Object.fromEntries(entries);
+}
+
+/** Firestore allows 500 writes per batch; one session per selected category stays far below that. */
+export const MAX_BATCH_SESSIONS = 500;
+
+/**
+ * Saves the SAME marks to one session doc per category for `date`, in one atomic `writeBatch`
+ * (all or nothing; each `set` creates or overwrites). `marks` must already hold one boolean per
+ * current member (`buildMarks`). `updatedAt` is the server time, as the rules require (`== request.time`).
+ * Offline: rejects with code `unavailable` (immediately when the browser is offline, or after SAVE_TIMEOUT_MS).
+ * The queued batch may still be applied later by the SDK; it carries the same marks the user saw.
+ */
+export async function saveSessions(
+  classId: string,
+  uid: string,
+  categoryIds: readonly string[],
   date: string,
   marks: Marks,
 ): Promise<void> {
-  requireIds(classId, categoryId, date);
+  const ids = [...new Set(categoryIds)];
+  if (ids.length === 0) invalid("No category selected", "app/invalid-id");
+  if (ids.length > MAX_BATCH_SESSIONS) invalid("Too many categories", "app/invalid-id");
+  for (const categoryId of ids) requireIds(classId, categoryId, date);
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     invalid("Offline", "unavailable");
   }
-  const ref = doc(requireDb(), "classes", classId, "sessions", sessionId(categoryId, date));
-  const write = setDoc(ref, { ownerUid: uid, categoryId, date, marks, updatedAt: serverTimestamp() });
+  const db = requireDb();
+  const batch = writeBatch(db);
+  for (const categoryId of ids) {
+    const ref = doc(db, "classes", classId, "sessions", sessionId(categoryId, date));
+    batch.set(ref, { ownerUid: uid, categoryId, date, marks, updatedAt: serverTimestamp() });
+  }
+  const write = batch.commit();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

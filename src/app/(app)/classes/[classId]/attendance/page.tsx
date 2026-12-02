@@ -6,17 +6,29 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
+import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
-import { buildMarks, countPresent, initialMarks, isDirty, isSelectableDate, type Marks } from "@/lib/attendance";
+import {
+  buildMarks,
+  countPresent,
+  isDirty,
+  isSelectableDate,
+  pruneSelection,
+  sameSelection,
+  selectionKey,
+  startingMarks,
+  type Marks,
+} from "@/lib/attendance";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
+import { toggleCategory } from "@/lib/dashboard-filter";
 import { listCategories, type CategoryItem } from "@/lib/data/categories";
 import { getClass } from "@/lib/data/classes";
 import { listMembers, type MemberItem } from "@/lib/data/members";
-import { getSessionMarks, saveSession } from "@/lib/data/sessions";
+import { getExistingSessions, saveSessions } from "@/lib/data/sessions";
 import { todayCairo, formatNumber } from "@/lib/dates";
 import { dataErrorKey, type ErrorKey } from "@/lib/errors";
 import { sortByName } from "@/lib/names";
@@ -27,12 +39,16 @@ type State =
   | { status: "error"; key: ErrorKey }
   | { status: "ready"; members: MemberItem[]; categories: CategoryItem[] };
 
-type SessionState =
-  | { status: "loading" }
-  | { status: "error"; key: ErrorKey }
-  | { status: "ready"; saved: boolean };
+/**
+ * The last settled session lookup. `key` identifies the selection + date it answers, so "loading" is
+ * derived (result missing or for another key), never set from an effect body.
+ * `existing` maps each selected category to its saved marks, or null when no session exists yet.
+ */
+type SessionResult =
+  | { key: string; status: "ready"; existing: Record<string, Marks | null> }
+  | { key: string; status: "error"; errorKey: ErrorKey };
 
-type Pending = { categoryId: string; date: string };
+type Pending = { categoryIds: string[]; date: string };
 
 const linkOutline = cn(
   "inline-flex h-11 items-center justify-center rounded-lg border border-input bg-card px-4 text-base font-semibold text-primary hover:bg-background",
@@ -58,10 +74,11 @@ export default function AttendancePage() {
 
   // Computed once per mount so the max stays stable; a page left open past midnight reloads on navigation.
   const [today] = useState(() => todayCairo());
-  const [categoryId, setCategoryId] = useState("");
+  // CR-002: selected category IDs (the first category by name is selected once the categories load).
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [date, setDate] = useState(today);
 
-  const [session, setSession] = useState<SessionState>({ status: "loading" });
+  const [result, setResult] = useState<SessionResult | null>(null);
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [marks, setMarks] = useState<Marks>({});
   const [baseline, setBaseline] = useState<Marks>({});
@@ -87,7 +104,13 @@ export default function AttendancePage() {
           const [members, categories] = result;
           // Default selection: the first category by name (locale at load time).
           const first = sortByName(categories, locale)[0]?.id ?? "";
-          setCategoryId((current) => (categories.some((c) => c.id === current) ? current : first));
+          setSelectedIds((current) => {
+            const kept = pruneSelection(
+              current,
+              categories.map((c) => c.id),
+            );
+            return kept.length > 0 || !first ? kept : [first];
+          });
           setState({ status: "ready", members, categories });
         },
         (error: unknown) => {
@@ -111,40 +134,64 @@ export default function AttendancePage() {
     [state, locale],
   );
 
-  // The session for the selected category and date: load saved marks, or default everyone to absent.
+  // Selected categories that still exist; the string key keeps effect dependencies stable across locale changes.
+  const selection = useMemo(
+    () =>
+      pruneSelection(
+        selectedIds,
+        categories.map((c) => c.id),
+      ),
+    [selectedIds, categories],
+  );
+  const selIds = useMemo(() => [...selection].sort().join(","), [selection]);
+  const stateReady = state.status === "ready";
+  // Identifies the lookup that answers the current choice (selection + date + reload counters).
+  const sessionKey = `${selectionKey(selIds ? selIds.split(",") : [], date)}|${attempt}|${sessionAttempt}`;
+
+  // The sessions for the selected categories and date. One category: its saved marks (or all-absent).
+  // Several: nothing pre-filled; we only learn which sessions already exist (for the overwrite notice).
   useEffect(() => {
-    if (state.status !== "ready" || !categoryId || memberIds.length === 0) return;
+    if (!stateReady || !selIds || memberIds.length === 0) return;
+    const ids = selIds.split(",");
+    const key = `${selectionKey(ids, date)}|${attempt}|${sessionAttempt}`;
     let cancelled = false;
-    setSession({ status: "loading" });
-    getSessionMarks(classId, categoryId, date).then(
-      (saved) => {
+    getExistingSessions(classId, ids, date).then(
+      (existing) => {
         if (cancelled) return;
-        const initial = initialMarks(memberIds, saved);
+        const initial = startingMarks(
+          memberIds,
+          ids.map((id) => existing[id] ?? null),
+        );
         setMarks(initial);
         setBaseline(initial);
-        setSession({ status: "ready", saved: saved !== null });
+        setResult({ key, status: "ready", existing });
       },
       (error: unknown) => {
         if (cancelled) return;
-        const key = dataErrorKey(error);
-        setSession({ status: "error", key: key === "class.notFound" ? "err.unknown" : key });
+        const errorKey = dataErrorKey(error);
+        setResult({ key, status: "error", errorKey: errorKey === "class.notFound" ? "err.unknown" : errorKey });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [state, classId, categoryId, date, memberIds, sessionAttempt]);
+  }, [stateReady, classId, selIds, date, memberIds, attempt, sessionAttempt]);
 
-  const dirty = session.status === "ready" && isDirty(memberIds, marks, baseline);
+  // "Loading" is derived: no result yet for the current key.
+  const current = selection.length > 0 && result?.key === sessionKey ? result : null;
+  const sessionLoading = selection.length > 0 && current === null;
+  const existing = current?.status === "ready" ? current.existing : null;
+  const sessionReady = existing !== null;
+  const dirty = sessionReady && isDirty(memberIds, marks, baseline);
 
   function retry() {
     setState({ status: "loading" });
     setAttempt((n) => n + 1);
   }
 
-  /** Switching category or date: ask first when there are unsaved marks. */
+  /** Changing the categories or the date: ask first when there are unsaved marks. */
   function requestChange(next: Pending) {
-    if (next.categoryId === categoryId && next.date === date) return;
+    if (sameSelection(next.categoryIds, selection) && next.date === date) return;
     if (dirty) {
       setPending(next);
       return;
@@ -153,14 +200,14 @@ export default function AttendancePage() {
   }
 
   function applyChange(next: Pending) {
-    setCategoryId(next.categoryId);
+    setSelectedIds(next.categoryIds);
     setDate(next.date);
   }
 
   function onDateChange(value: string) {
     // An empty or future value (typed by hand) is ignored; the field keeps the last valid date.
     if (!isSelectableDate(value, today)) return;
-    requestChange({ categoryId, date: value });
+    requestChange({ categoryIds: selection, date: value });
   }
 
   function toggle(id: string) {
@@ -169,16 +216,23 @@ export default function AttendancePage() {
   }
 
   async function onSave() {
-    if (saving || !uid || session.status !== "ready" || !categoryId) return;
+    if (saving || !uid || !sessionReady || selection.length === 0) return;
     const toStore = buildMarks(memberIds, marks);
+    const savedKey = sessionKey;
+    const savedIds = selection;
     setSaving(true);
     try {
-      await saveSession(classId, uid, categoryId, date, toStore);
-      setBaseline(toStore);
-      setSession({ status: "ready", saved: true });
+      await saveSessions(classId, uid, savedIds, date, toStore);
+      setBaseline(toStore); // the baseline resets after a successful save
+      setResult((r) =>
+        r?.key === savedKey && r.status === "ready"
+          ? { ...r, existing: Object.fromEntries(savedIds.map((id) => [id, toStore])) }
+          : r,
+      );
       toast.success(t("att.saveOk"));
     } catch {
-      toast.error(t("att.saveErr")); // marks stay as they are; Save is enabled again
+      // The batch is atomic: nothing was written. Marks stay as they are; Save is enabled again.
+      toast.error(t("att.saveErr"));
     } finally {
       setSaving(false);
     }
@@ -257,29 +311,36 @@ export default function AttendancePage() {
 
   const present = countPresent(memberIds, marks);
   const total = memberIds.length;
-  const sessionReady = session.status === "ready";
+
+  const selectedNames = categories.filter((c) => selection.includes(c.id)).map((c) => c.name);
+  const summaryLabel =
+    selection.length === 0
+      ? t("att.selectCategory")
+      : selection.length === 1
+        ? (selectedNames[0] ?? "")
+        : t("att.categoriesSelected", { n: formatNumber(selection.length) });
+  // Several categories: which of them already have a saved session on this date (will be overwritten).
+  const overwriteNames =
+    selection.length > 1 && existing
+      ? categories.filter((c) => selection.includes(c.id) && existing[c.id] != null).map((c) => c.name)
+      : [];
+  const singleSaved = selection.length === 1 && existing ? existing[selection[0] ?? ""] != null : false;
 
   return (
     <div className="flex flex-col gap-4">
       {header}
 
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
-          {t("att.category")}
-          <select
-            className={fieldClass}
-            value={categoryId}
-            disabled={saving}
-            onChange={(e) => requestChange({ categoryId: e.target.value, date })}
-          >
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
+        <CategoryMultiSelect
+          className="col-span-2"
+          label={t("att.category")}
+          summary={summaryLabel}
+          options={categories}
+          selected={selection}
+          disabled={saving}
+          onToggle={(id) => requestChange({ categoryIds: toggleCategory(selection, id), date })}
+        />
+        <label className="col-span-2 flex min-w-0 flex-col gap-1 text-sm font-semibold">
           {t("att.date")}
           <input
             type="date"
@@ -293,7 +354,9 @@ export default function AttendancePage() {
         </label>
       </div>
 
-      {session.status === "loading" && (
+      {selection.length === 0 && <p className="text-sm font-semibold text-danger">{t("att.selectCategoryHint")}</p>}
+
+      {sessionLoading && (
         <div aria-busy="true" className="flex flex-col gap-2">
           <span className="sr-only">{t("common.loading")}</span>
           <div aria-hidden="true" className="flex flex-col gap-2">
@@ -304,27 +367,41 @@ export default function AttendancePage() {
         </div>
       )}
 
-      {session.status === "error" && (
+      {current?.status === "error" && (
         <div className="flex flex-col items-start gap-3">
-          <Alert>{t(session.key)}</Alert>
+          <Alert>{t(current.errorKey)}</Alert>
           <Button variant="outline" onClick={() => setSessionAttempt((n) => n + 1)}>
             {t("common.retry")}
           </Button>
         </div>
       )}
 
-      {session.status === "ready" && (
+      {sessionReady && (
         <>
-          <p>
-            <span
-              className={cn(
-                "inline-block rounded-full border px-3 py-1 text-sm font-semibold",
-                session.saved ? "border-success text-success" : "border-input text-muted-foreground",
-              )}
+          {selection.length === 1 && (
+            <p>
+              <span
+                className={cn(
+                  "inline-block rounded-full border px-3 py-1 text-sm font-semibold",
+                  singleSaved ? "border-success text-success" : "border-input text-muted-foreground",
+                )}
+              >
+                {singleSaved ? t("att.saved") : t("att.new")}
+              </span>
+            </p>
+          )}
+
+          {overwriteNames.length > 0 && (
+            <p
+              role="status"
+              className="rounded-lg border border-input bg-card p-3 text-sm font-semibold text-foreground"
             >
-              {session.saved ? t("att.saved") : t("att.new")}
-            </span>
-          </p>
+              <span aria-hidden="true">⚠ </span>
+              {t("att.overwriteNotice", {
+                names: new Intl.ListFormat(locale, { type: "conjunction" }).format(overwriteNames),
+              })}
+            </p>
+          )}
 
           <ul className="overflow-hidden rounded-xl border border-border bg-card">
             {members.map((m) => {
@@ -369,7 +446,7 @@ export default function AttendancePage() {
         <p className="text-base font-semibold" aria-live="polite">
           {t("att.counter", { p: formatNumber(present), n: formatNumber(total) })}
         </p>
-        <Button loading={saving} disabled={!sessionReady} onClick={() => void onSave()}>
+        <Button loading={saving} disabled={!sessionReady || selection.length === 0} onClick={() => void onSave()}>
           {saving ? t("att.saving") : t("common.save")}
         </Button>
       </div>

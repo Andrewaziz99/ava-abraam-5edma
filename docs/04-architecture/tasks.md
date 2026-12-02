@@ -118,7 +118,7 @@ Every task's DoD also includes:
   - a member added later is not penalised
   - Arabic sort order
 
-**TASK-010 · Dashboard UI: filters + table** · deps: TASK-006, TASK-007, TASK-009 · est: **5 h** · dev B
+**TASK-010 · Dashboard UI: filters + table** · deps: TASK-006, TASK-007, TASK-009 · est: **5 h** · dev B · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-022…026 · Stories: US-012
 - Notes:
   - Filters: From/To (default 1st of month → today, Cairo) with a From ≤ To check that skips the query. Category select defaults to "All categories".
@@ -127,7 +127,7 @@ Every task's DoD also includes:
   - With no sessions, show the empty state and disable Export PDF.
 - Acceptance: US-012 scenarios pass. One year of data (100 members, 10 categories) renders in under 3 s.
 
-**TASK-011 · PDF export via print stylesheet** · deps: TASK-010 · est: **3 h** · dev B
+**TASK-011 · PDF export via print stylesheet** · deps: TASK-010 · est: **3 h** · dev B · status: **Done (pending review/QA), unverified (commands not run; see dev-log)**
 - Implements: REQ-027, REQ-028 · Stories: US-013
 - Notes:
   - The "Export PDF" button calls `window.print()`.

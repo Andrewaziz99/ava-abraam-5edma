@@ -1,10 +1,12 @@
 # 5edma — Software Requirements Specification (SRS)
 
-Version: **v1.0** · Date: 2026-11-30 · Release target: v0.1 (~2026-12-05) · Status: awaiting Andrew scope sign-off 🔒
+Version: **v1.2** · Date: 2026-12-02 · Release target: v0.1 (~2026-12-05) · Status: v1.0 signed off 2026-11-30; v1.1 (CR-001) and v1.2 (CR-002) pending Andrew confirmation of assumptions
 
 | Version | Date | Change |
 |---------|------|--------|
 | v1.0 | 2026-11-30 | First version. Scope per Andrew's decisions of 2026-11-30 (single church, servant-only role, BA-01/02/03 dropped). |
+| v1.1 | 2026-12-02 | CR-001: dashboard category filter becomes multi-select. Changed: REQ-023, REQ-024, REQ-025, REQ-028, BR-06 (union), US-012, US-013. Attendance taking unchanged. **Assumption (Delivery Lead decision, to be confirmed by Andrew):** nothing selected = "All categories"; stats computed over the union of sessions of the selected categories; session count = sessions in the selection. |
+| v1.2 | 2026-12-02 | CR-002: attendance category control becomes multi-select. Changed: REQ-016, REQ-018, REQ-019, REQ-020, REQ-021 (unchanged text, noted), BR-04, BR-05 (unchanged); added REQ-032; US-010, US-011. Data model unchanged (one session per class × category × date). **Assumptions (Delivery Lead decision, to be confirmed by Andrew):** one marks set is applied to every selected category; save is one atomic batch (all or nothing); re-save overwrites only the selected categories; with several categories selected and differing saved marks, starting marks are all-absent plus an overwrite notice (simplification). Dashboard unchanged. |
 
 ---
 
@@ -19,8 +21,8 @@ Version: **v1.0** · Date: 2026-11-30 · Release target: v0.1 (~2026-12-05) · S
 2. إنشاء أسرة/فصل وعرض قائمة الفصول الخاصة بالخادم.
 3. إضافة أسماء المخدومين في الفصل، وتعديل الاسم، والحذف.
 4. إدارة فئات الحضور لكل فصل (مثل: القداس، التسبحة، درس الكتاب، الإيشارب).
-5. أخذ الغياب: اختيار الفصل والفئة والتاريخ، ثم تحديد حاضر/غائب لكل مخدوم، مع إمكانية التعديل لاحقًا.
-6. لوحة متابعة: تصفية حسب الفترة الزمنية والفئة، وعرض عدد مرات الحضور ونسبته لكل مخدوم.
+5. أخذ الغياب: اختيار الفصل والفئة والتاريخ، ثم تحديد حاضر/غائب لكل مخدوم، مع إمكانية التعديل لاحقًا (تعديل v1.2 بموجب CR-002: يمكن اختيار أكثر من فئة أثناء أخذ الغياب، فيُسجَّل الحضور نفسه لكل الفئات المختارة في عملية حفظ واحدة).
+6. لوحة متابعة: تصفية حسب الفترة الزمنية وفئة واحدة أو أكثر (تعديل v1.1 بموجب CR-001: الافتراضي «كل الفئات»، وتُحسب النسبة على مجموع جلسات الفئات المختارة)، وعرض عدد مرات الحضور ونسبته لكل مخدوم.
 7. تصدير النتائج المعروضة كملف PDF عن طريق الطباعة من المتصفح.
 8. واجهة بالعربية (الافتراضية، من اليمين لليسار) والإنجليزية.
 
@@ -90,27 +92,27 @@ Source codes: D-## = client-stated feature (discovery-brief / client-intake); AD
 ### 3.5 Attendance
 | ID | Requirement | Pri | Source |
 |----|-------------|-----|--------|
-| REQ-016 | The system shall let a servant start attendance by choosing a class, a category of that class, and a date (default = today; future dates not selectable). | Must | D-04 |
-| REQ-017 | The system shall list all current members of the class, each with a present/absent toggle, all defaulting to absent for a new session. | Must | D-04 |
-| REQ-018 | When the servant saves, the system shall store exactly one record per member × category × date, with unmarked members stored as absent. | Must | D-04 |
-| REQ-019 | When a session already exists for the chosen class + category + date, the system shall load its saved values so the servant can edit and re-save them (overwrite, no duplicates). | Must | D-04 |
-| REQ-020 | The system shall show a success message after saving and an error message (keeping the servant's marks on screen) if saving fails. | Must | D-04 |
+| REQ-016 | The system shall let a servant start attendance by choosing a class, one or more categories of that class (multi-select; at least one required, Save disabled otherwise), and a date (default = today; future dates not selectable). (changed in v1.2 by CR-002) | Must | D-04, CR-002 |
+| REQ-017 | The system shall list all current members of the class, each with a present/absent toggle, all defaulting to absent for a new session, or when several categories are selected and their saved marks differ or any is unsaved (nothing pre-filled). (changed in v1.2 by CR-002) | Must | D-04, CR-002 |
+| REQ-018 | When the servant saves, the system shall store exactly one record per member × category × date for every selected category, using the same marks set, with unmarked members stored as absent; all sessions are written in one atomic batch (all or nothing). (changed in v1.2 by CR-002) | Must | D-04, CR-002 |
+| REQ-019 | When exactly one category is selected and a session exists for that class + category + date, the system shall load its saved values so the servant can edit and re-save them (overwrite, no duplicates). When several categories are selected, re-saving shall overwrite only the sessions of the selected categories. (changed in v1.2 by CR-002) | Must | D-04, CR-002 |
+| REQ-020 | The system shall show a success message after saving and an error message if saving fails; on failure nothing is saved (atomic batch) and the servant's marks and selection stay on screen. (changed in v1.2 by CR-002) | Must | D-04, CR-002 |
 | REQ-021 | The system shall show a message linking to Members / Categories instead of the attendance list when the class has no members or no categories. | Must | D-04 |
 
 ### 3.6 Dashboard
 | ID | Requirement | Pri | Source |
 |----|-------------|-----|--------|
 | REQ-022 | The system shall provide a dashboard per class with a date-range filter (From/To; default = first day of current month → today; From ≤ To enforced). | Must | D-05, D-06 |
-| REQ-023 | The dashboard shall provide a category filter with "All categories" (default) or one category. | Must | D-07 |
-| REQ-024 | For the current filter, the dashboard shall show one row per member: name, present count, absent count, attendance % (BR-06), sorted by name. | Must | D-05 |
-| REQ-025 | The dashboard shall show the number of saved sessions matching the filter. | Must | D-05 |
+| REQ-023 | The dashboard shall provide a multi-select category filter; with nothing selected it means "All categories" (default); the servant may select one or more categories. (changed in v1.1 by CR-001) | Must | D-07, CR-001 |
+| REQ-024 | For the current filter, the dashboard shall show one row per member: name, present count, absent count, attendance % (BR-06), sorted by name; counts and % are computed over the sessions of all selected categories (union) in the date range. (changed in v1.1 by CR-001) | Must | D-05, CR-001 |
+| REQ-025 | The dashboard shall show the number of saved sessions matching the filter (sessions of all selected categories in the date range). (changed in v1.1 by CR-001) | Must | D-05, CR-001 |
 | REQ-026 | The dashboard shall show an empty state when no saved sessions match the filter. | Must | D-05 |
 
 ### 3.7 PDF export
 | ID | Requirement | Pri | Source |
 |----|-------------|-----|--------|
 | REQ-027 | The dashboard shall provide an "Export PDF" button that opens the browser print dialog for the current filtered view (servant chooses "Save as PDF"). | Must | D-08 |
-| REQ-028 | The print layout shall contain: app name, class name, category filter value, date range, print date, and the member table; it shall hide navigation and buttons, follow the current UI language and direction, and repeat the table header on each page. | Must | D-08 |
+| REQ-028 | The print layout shall contain: app name, class name, category filter value (the names of the selected categories, or "All categories" when none is selected; changed in v1.1 by CR-001), date range, print date, and the member table; it shall hide navigation and buttons, follow the current UI language and direction, and repeat the table header on each page. | Must | D-08 |
 
 ### 3.8 Language
 | ID | Requirement | Pri | Source |
@@ -118,6 +120,7 @@ Source codes: D-## = client-stated feature (discovery-brief / client-intake); AD
 | REQ-029 | The system shall display Arabic, right-to-left, by default on first visit. | Must | D-09 |
 | REQ-030 | The system shall offer an Arabic/English switch on every page (including Login/Sign-up); English is left-to-right; the choice persists on that browser. | Must | D-09 |
 | REQ-031 | The system shall show dates as DD/MM/YYYY and all numbers in Western digits (0–9) in both languages, UI and PDF. | Must | D-09, BR-09 |
+| REQ-032 | On the attendance screen, if any selected category already has a saved session for the chosen date, the system shall show a notice that saving will overwrite it; and it shall warn about unsaved changes when the servant changes the category selection, date or class with unsaved marks. (added in v1.2 by CR-002) | Must | CR-002 |
 
 ## 4. Non-functional requirements
 
@@ -137,9 +140,9 @@ Source codes: D-## = client-stated feature (discovery-brief / client-intake); AD
 | BR-01 | Only authenticated servants use the app; only Login and Sign-up are public. |
 | BR-02 | A class belongs to the servant who created it; only that servant can see or change it and its data. |
 | BR-03 | Category names are unique within a class (case-insensitive, trimmed). Member names need not be unique. |
-| BR-04 | One attendance record per member × category × date; re-saving overwrites. |
+| BR-04 | One attendance record per member × category × date; re-saving overwrites. Saving with several categories selected writes the same marks to each selected category in one atomic batch and overwrites only those categories. (changed in v1.2 by CR-002) |
 | BR-05 | On save, unmarked members are absent. An unsaved session creates no records and does not count. |
-| BR-06 | Attendance % = present ÷ (present + absent) records of that member within the filter, rounded to a whole number; shown as "–" if the member has no records. (A member added later has no records for earlier sessions, so they are not penalised.) |
+| BR-06 | Attendance % = present ÷ (present + absent) records of that member within the filter (with several categories selected: over the union of their sessions in the date range; changed in v1.1 by CR-001), rounded to a whole number; shown as "–" if the member has no records. (A member added later has no records for earlier sessions, so they are not penalised.) |
 | BR-07 | Future dates cannot be recorded; past dates can be recorded or edited. |
 | BR-08 | Deleting a member or a category deletes its attendance records (after confirmation). |
 | BR-09 | Dates are in Africa/Cairo time; Western digits everywhere. |
@@ -197,19 +200,20 @@ SCR / TASK / TC columns are filled by design, architecture and QA.
 | REQ-013 | US-008 | SCR-003 | | TC-026, TC-027, TC-028 |
 | REQ-014 | US-009 | SCR-003 | | TC-029 |
 | REQ-015 | US-009 | SCR-003 | | TC-030 |
-| REQ-016 | US-010 | SCR-004 | | TC-031, TC-032, TC-033, TC-038 |
-| REQ-017 | US-010 | SCR-004 | | TC-032 |
-| REQ-018 | US-010 | SCR-004 | | TC-031, TC-039, TC-040 |
-| REQ-019 | US-011 | SCR-004 | | TC-036, TC-037 |
-| REQ-020 | US-010 | SCR-004 | | TC-031, TC-035, TC-056 |
+| REQ-016 | US-010 | SCR-004 | | TC-031, TC-032, TC-033, TC-038 (CR-002: new TCs needed) |
+| REQ-017 | US-010, US-011 | SCR-004 | | TC-032 (CR-002: new TC needed) |
+| REQ-018 | US-010 | SCR-004 | | TC-031, TC-039, TC-040 (CR-002: new TCs needed) |
+| REQ-019 | US-011 | SCR-004 | | TC-036, TC-037 (CR-002: new TCs needed) |
+| REQ-020 | US-010 | SCR-004 | | TC-031, TC-035, TC-056 (CR-002: new TC needed) |
+| REQ-032 | US-010, US-011 | SCR-004 | | CR-002: new TCs needed |
 | REQ-021 | US-010 | SCR-004 | | TC-034 |
 | REQ-022 | US-012 | SCR-005 | | TC-041, TC-045 |
-| REQ-023 | US-012 | SCR-005 | | TC-041 |
-| REQ-024 | US-012 | SCR-005 | | TC-042, TC-043, TC-044, TC-047 |
-| REQ-025 | US-012 | SCR-005 | | TC-042 |
+| REQ-023 | US-012 | SCR-005 | | TC-041 (CR-001: new TCs needed) |
+| REQ-024 | US-012 | SCR-005 | | TC-042, TC-043, TC-044, TC-047 (CR-001: new TCs needed) |
+| REQ-025 | US-012 | SCR-005 | | TC-042 (CR-001: new TCs needed) |
 | REQ-026 | US-012 | SCR-005 | | TC-046 |
 | REQ-027 | US-013 | SCR-005 | | TC-048 |
-| REQ-028 | US-013 | SCR-006 | | TC-048, TC-049, TC-050 |
+| REQ-028 | US-013 | SCR-006 | | TC-048, TC-049, TC-050 (CR-001: new TC needed) |
 | REQ-029 | US-014 | All (header) | | TC-051 |
 | REQ-030 | US-014 | All (header) | | TC-052 |
 | REQ-031 | US-014 | All, SCR-006 | | TC-053 |

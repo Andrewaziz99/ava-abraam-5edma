@@ -471,3 +471,131 @@ None.
 ### Follow-ups
 - Andrew: run the verification commands for TASK-001..008 together, and the rules emulator tests.
 - TASK-012: check the sticky bar and the 56 px rows at 360 px in RTL and with large text.
+
+## 2026-12-02 · TASK-010 · Dashboard UI: filters + table
+
+Status: **Implemented, NOT verified.** No shell: lint, typecheck, unit tests, build and the browser flow were **not run**. I re-read the code for type errors only. No git repo, so no branch or commit. Work was done in `D:\WORK\Agency\5edma`.
+
+Implements REQ-022…026 · US-012.
+
+### Files
+- `src/lib/dashboard-filter.ts` (new, pure): `ALL_CATEGORIES` ("all"), `firstOfMonth(today)`, `defaultRange(today)`, `rangeStatus(from, to)` ("ok" only for two real dates with From <= To).
+- `src/lib/data/sessions.ts`: added `listSessions(classId, uid, from, to, categoryId?)`. Query = `ownerUid ==`, `date >=`, `date <=`, plus `categoryId ==` when given (architecture §4). Served by the two existing composite indexes (ownerUid+date, ownerUid+categoryId+date); no index change. Validates IDs and range before the call. Returns `{ marks }[]` (`DashboardSession`) using `parseStoredMarks`.
+- `src/app/(app)/classes/[classId]/dashboard/page.tsx` (replaces the placeholder): reads class (foreign/missing = "Class not found"), members, categories. Filters: From / To (`type=date`, `max=today`, default 1st of month → today in Cairo; empty or impossible typed values are ignored) and a category select ("All categories" default, others sorted by name). Results apply on change, no Apply button. From > To: error under the fields (`role=alert`, `aria-invalid`), query skipped, previous results stay and Export is disabled. Shows "Sessions: n" (Western digits), a skeleton while loading, an error Alert + Retry on a failed query, and `aggregate()` rows: Name / Present / Absent / % with `pct === null` shown as "–". The table sits in an `overflow-x-auto` container (min width 22 rem so it scrolls inside the card at 360 px); the name cell truncates (`max-w-0 w-full truncate`, `dir=auto`, full name in `title`). Zero sessions: empty state message, Export PDF disabled with helper text "Nothing to export". Export PDF is a **stub** (no onClick behaviour); TASK-011 adds `window.print()`.
+- `tests/unit/dashboard-filter.test.ts` (new): default range, month start, range check (equal dates, reversed, empty, impossible date, year boundary).
+- Messages: no new keys; `dash.*` and `att.category` already existed in `ar.json` and `en.json`.
+
+### Design notes
+- No synchronous setState in effects. "Loading" for the query is derived: the last settled result carries a `key` (`from|to|category|attempt`) and loading = valid range and `result.key !== currentKey`. State is only set inside promise callbacks and event handlers.
+- Stale responses are dropped with a `cancelled` flag; changing a filter mid-flight cannot show old data.
+
+### How to verify
+```bash
+npm run lint && npm run typecheck && npm test -- dashboard
+npm run build
+```
+Manual (real dev project; the sessions composite indexes must be deployed, otherwise the query fails with `failed-precondition`, which shows the generic error):
+1. Open Dashboard: range 1st of this month → today, "All categories", skeleton then table and "Sessions: n".
+2. Save attendance for a member present 3 / absent 1 in one category, filter that category: Present 3, Absent 1, 75%, sessions 4. A member with no records shows "–".
+3. Set From after To: error under the fields, table keeps the last results, no new request in the Network tab. Fix it: query runs again.
+4. Pick a range/category with no sessions: empty message, Export PDF disabled, helper "Nothing to export".
+5. 360 px: filters fit, table scrolls horizontally inside its box, page does not scroll sideways. Switch language: RTL columns mirror, numbers stay Western digits.
+6. Open a class you do not own: "Class not found".
+
+### Known limitations and risks
+- **Not executed.** Check first: lint (`react-hooks/set-state-in-effect`, `exhaustive-deps` on the query effect), the `query(ref, ...constraints)` spread typing in `listSessions`, and `max-w-0` truncation widths in a real browser.
+- The 3 s performance target (100 members, 10 categories, 1 year) was not measured.
+- The date range is not capped at `today` for typed future dates beyond `max` (browsers may still allow typing); a future To is harmless (just no sessions).
+- Members and categories are loaded once per visit; changes in another tab show after reload.
+- `src/components/ClassSubPagePlaceholder.tsx` is now unused. I have no shell to delete it; remove it (and the `common.comingSoon` key, if nothing else uses it) in a cleanup.
+- No component tests (no testing-library); only the pure helpers are unit-tested. The `listSessions` query is not covered by an emulator test.
+
+### Issues found in earlier tasks
+- Checked the Members and Categories pages for the `set-state-in-effect` pattern: their effects only call `setState` inside promise callbacks, and `retry()` sets state from an event handler. No change needed. The Attendance page already defers its "loading" setState with `queueMicrotask`; that works but is a workaround. A derived-key approach (as used here) would be cleaner; left as is (follow-up, not changed).
+
+### New dependencies
+None.
+
+### Follow-ups
+- TASK-011: wire Export PDF (`window.print()`, `document.title`, print header). The filters block already carries `print:hidden`.
+- Andrew: run the verification commands for TASK-001…010 together.
+
+---
+
+## TASK-011 · PDF export via print stylesheet (2026-12-02)
+
+Implements REQ-027, REQ-028 · US-013 · SCR-006. No shell: nothing was run (no lint, typecheck, test, build). No git branch created (the folder is not a git repo in my session).
+
+### What changed
+- `src/app/(app)/classes/[classId]/dashboard/page.tsx`
+  - Export PDF calls `onExport()`: sets `document.title` to `5edma-<class>-<from>-<to>` (file name; `\/:*?"<>|` replaced by `-`), adds an `afterprint` listener that restores the title, then `window.print()`.
+  - New print-only block (`hidden print:block`): report title (`print.title`, which includes the app name), class, category (or "All categories"), period, print date, session count. All dates via `formatDate` (DD/MM/YYYY). Values are wrapped in `<bdi>`.
+  - On-screen page header, class name, helper text, session count and filters are `print:hidden`. Table wrapper loses `overflow-x-auto`, border, radius and `min-w` in print; name cells wrap instead of truncating.
+- `src/app/globals.css`: `@page { size: A4 portrait; margin: 15mm }`, print rules (white bg, black text, 11pt), `thead { display: table-header-group }`, `tr { break-inside: avoid }`, 0.5pt grey cell borders.
+- `src/app/(app)/layout.tsx`: `<main>` gets `print:max-w-none print:p-0`. The AppHeader already had `print:hidden`.
+- Messages: the `print.*` and `dash.export*` keys already existed in `messages/ar.json` and `messages/en.json`; none added.
+- Direction and language follow the page (`<html dir>`), nothing forced.
+
+### How to test manually
+1. Dashboard with sessions, click Export PDF: the print preview shows only the report header and the table. Check the suggested file name.
+2. Switch to Arabic, repeat: RTL, columns mirrored, Western digits.
+3. 60 members: the table spans pages, header row repeats, no row is cut between pages.
+4. Chrome desktop, Android Chrome (Save as PDF), iOS Safari (Share > Print).
+
+### Known limitations and risks
+- Not executed. Check lint and typecheck first.
+- Print date uses `today` fixed at page mount (Cairo date); a tab left open past midnight prints the old date.
+- iOS Safari: `afterprint` is unreliable, so the document title may stay as the file name until navigation; `document.title` is also ignored for the file name in some mobile browsers.
+- Browsers may add their own header/footer (URL, page numbers) unless the user turns it off; CSS cannot disable it.
+- Page ranges, the repeated header and the A4 size are browser-dependent; need real-browser checks.
+- No automated test (pure CSS and a browser API).
+
+## CR-001 · Dashboard: multi-select category filter (2026-12-02)
+
+Request: "In the dashboard table, I need to filter by multiple categories." No shell: nothing was run (no lint, typecheck, test, build). No git branch (not a repo in my session).
+
+### What changed
+- `src/lib/dashboard-filter.ts`: new pure helpers `filterByCategories` (empty selection = all; union of selected), `toggleCategory`, `effectiveSelection` (drops categories no longer in the list, and duplicates). `ALL_CATEGORIES` kept (still tested, now unused by the page).
+- `src/lib/data/sessions.ts`: `listSessions(classId, uid, from, to)` no longer takes a categoryId. It queries `ownerUid ==` + date range only (existing (ownerUid, date) index, rules unchanged) and returns `ListedSession` = `{ categoryId, marks }`. The (ownerUid, categoryId, date) index is now unused by the app but left in place.
+- Dashboard page: the `<select>` is replaced by a native `<details>` with a checkbox list (rows min-h 44px, logical CSS only) plus an "All categories" reset button. Summary shows "All categories" or "N selected". Selection is state of IDs; the effective selection is derived with `useMemo` (no setState in an effect). Toggling a category does not refetch; the query key is now `from|to|attempt` and filtering is client-side before `aggregate()`. Session count = sessions in the selection.
+- Print header: category names joined with `Intl.ListFormat(locale)`, or "All categories".
+- Messages: new `dash.categoriesSelected` ("{n} selected" / "تم اختيار {n}") in en and ar.
+- `tests/unit/dashboard-filter.test.ts`: tests for the new helpers and for `aggregate` over a category union.
+
+### How to test manually
+1. Dashboard with sessions in 3 categories: nothing selected shows all; tick 2 and the table and session count cover only those; summary reads "2 selected".
+2. Export PDF: the header lists the 2 names (Arabic: joined with the Arabic "و").
+3. Arabic/RTL, keyboard (Tab, Space on checkboxes, Enter on summary), 360px width.
+
+### Known limitations and risks
+- Not executed. Check first: lint, typecheck (`Intl.ListFormat` needs lib ES2021+; the `tsconfig` target was not verified), tests.
+- Fetching by date range only reads sessions of every category, so reads grow with categories; fine at this scale.
+- The `dash.empty` text still says "period and category" (singular); left as is.
+- The open `<details>` does not close on outside click.
+- Categories are loaded once per page visit, so "category disappears" is handled defensively (derived), not live.
+
+## CR-002 · Attendance: select multiple categories (2026-12-02)
+
+Request: "While taking the attendance also I need to select multiple categories." No shell: nothing was run (no lint, typecheck, test, build). No git branch.
+
+### What changed
+- New shared `src/components/CategoryMultiSelect.tsx` (`<details>` + checkbox list, rows min-h 44px, logical CSS, optional "clear" row, `disabled`). The dashboard now uses it (same look and behaviour; the "All categories" reset is passed as `clear`).
+- `src/lib/attendance.ts`: new pure helpers `startingMarks` (1 category: its saved marks or all-absent; several: all-absent), `sameSelection`, `selectionKey`, `pruneSelection`.
+- `src/lib/data/sessions.ts`: `saveSession` replaced by `saveSessions(classId, uid, categoryIds, date, marks)` (one `writeBatch`, same marks and same field set per doc `{categoryId}_{date}`, `updatedAt` = serverTimestamp, same offline/timeout handling); new `getExistingSessions(classId, categoryIds, date)` (parallel `getDoc`, returns categoryId -> marks | null). Rules, indexes and data model unchanged.
+- Attendance page: category control is the multi-select, default = first category by name. Save disabled with nothing selected (hint shown). Several selected: nothing pre-filled and a notice "Saving will overwrite the saved attendance for: names" when some sessions exist. The unsaved-changes confirm triggers on selection or date change while dirty. Baseline resets after a successful save; failure shows the error toast and keeps the marks.
+- The `queueMicrotask` workaround is gone: "loading" is derived from a result key (selection + date + reload counters), like the dashboard.
+- Messages (en, ar): `att.categoriesSelected`, `att.selectCategory`, `att.selectCategoryHint`, `att.overwriteNotice`.
+- `tests/unit/attendance.test.ts`: tests for the new helpers.
+
+### How to test manually
+1. One category: same as before (saved marks load, or all-absent).
+2. Tick 2-3 categories: marks all-absent; with a saved session in one of them the notice names it. Mark members, Save: every selected category has a session with the same marks (check Firestore); the notice then lists all of them.
+3. Mark, then tick/untick a category or change the date: the discard confirm appears.
+4. Go offline and Save: error toast, marks kept, no doc written.
+5. Arabic/RTL, 360px width, keyboard.
+
+### Known limitations and risks
+- Not executed. Check first: `npm run lint` (react-hooks/set-state-in-effect), typecheck, `npm test`, build.
+- Not covered by automated tests: the page and `saveSessions` (needs the Firestore emulator; the rules tests still cover a single doc).
+- Going back to a previously loaded selection before the new fetch finishes briefly shows the earlier marks until the refetch replaces them.
+- With several categories saved once, the next load of one category alone shows its saved marks; the sessions are independent docs afterwards.

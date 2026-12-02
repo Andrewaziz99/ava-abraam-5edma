@@ -7,8 +7,49 @@ import {
   isIsoDate,
   isSelectableDate,
   parseStoredMarks,
+  pruneSelection,
+  sameSelection,
+  selectionKey,
   sessionId,
+  startingMarks,
 } from "@/lib/attendance";
+
+describe("startingMarks (CR-002)", () => {
+  it("uses the saved marks when exactly one category is selected", () => {
+    expect(startingMarks(["a", "b"], [{ a: true, b: false }])).toEqual({ a: true, b: false });
+  });
+
+  it("defaults to all-absent for one category without a saved session", () => {
+    expect(startingMarks(["a", "b"], [null])).toEqual({ a: false, b: false });
+  });
+
+  it("pre-fills nothing when several categories are selected, even if some sessions exist", () => {
+    expect(startingMarks(["a", "b"], [{ a: true, b: true }, null])).toEqual({ a: false, b: false });
+  });
+
+  it("treats a member added after saving as absent", () => {
+    expect(startingMarks(["a", "new"], [{ a: true }])).toEqual({ a: true, new: false });
+  });
+});
+
+describe("sameSelection / selectionKey / pruneSelection", () => {
+  it("compares selections regardless of order", () => {
+    expect(sameSelection(["a", "b"], ["b", "a"])).toBe(true);
+    expect(sameSelection(["a"], ["a", "b"])).toBe(false);
+    expect(sameSelection([], [])).toBe(true);
+    expect(sameSelection(["a", "a"], ["a"])).toBe(true);
+  });
+
+  it("builds an order-insensitive key including the date", () => {
+    expect(selectionKey(["b", "a"], "2026-12-01")).toBe(selectionKey(["a", "b"], "2026-12-01"));
+    expect(selectionKey(["a"], "2026-12-01")).not.toBe(selectionKey(["a"], "2026-12-02"));
+    expect(selectionKey(["a"], "2026-12-01")).not.toBe(selectionKey(["a", "b"], "2026-12-01"));
+  });
+
+  it("drops unknown and duplicate IDs, keeping order", () => {
+    expect(pruneSelection(["b", "x", "a", "b"], ["a", "b"])).toEqual(["b", "a"]);
+  });
+});
 
 describe("sessionId", () => {
   it("is {categoryId}_{date}", () => {

@@ -137,8 +137,31 @@ Scenario: Delete with confirmation
 
 ## Epic E — Attendance
 
-**US-010** · As a servant, I want to mark each member present or absent for a category and date, so that attendance is recorded. [REQ-016, REQ-017, REQ-018, REQ-020, REQ-021]
+**US-010** · As a servant, I want to mark each member present or absent for one or more categories and a date, so that attendance is recorded. [REQ-016, REQ-017, REQ-018, REQ-020, REQ-021, REQ-032] (changed in v1.2 by CR-002)
 ```
+Scenario: Two categories selected and saved (CR-002)
+  Given class "A" has 3 members and categories "القداس" and "التسبحة", none saved today
+  When I select both categories, mark 2 members present and tap Save
+  Then I see "Saved" and 2 sessions exist for today (one per category), each with 2 present + 1 absent
+Scenario: One category selected (CR-002, unchanged behaviour)
+  When I select only "القداس" and save
+  Then only the "القداس" session is written; if one was saved before, its marks load on selection
+Scenario: No category selected (CR-002)
+  When no category is selected
+  Then the Save button is disabled and no member list is saved
+Scenario: One selected category already saved (CR-002)
+  Given "التسبحة" is already saved today and "القداس" is not
+  When I select both
+  Then a notice says saving will overwrite the existing session of "التسبحة"
+  And starting marks are all Absent; after Save only the two selected sessions change
+Scenario: Batch failure (CR-002)
+  Given two categories are selected and I am offline (or one write fails)
+  When I tap Save
+  Then I see an error, no session is saved for either category, and my marks and selection stay on screen
+Scenario: Unsaved warning on selection change (CR-002)
+  Given I changed some marks without saving
+  When I add or remove a category (or change date/class)
+  Then I am warned about unsaved changes; confirming discards the marks, cancelling keeps the previous selection and marks
 Scenario: Take new attendance
   Given class "A" has 3 members and category "القداس"
   When I choose "A", "القداس", today, mark 2 members present and tap Save
@@ -159,8 +182,13 @@ Scenario: Save fails
   Then I see an error and my marks are still on screen
 ```
 
-**US-011** · As a servant, I want to edit a previous session, so that I can fix mistakes. [REQ-019]
+**US-011** · As a servant, I want to edit a previous session, so that I can fix mistakes. [REQ-019, REQ-017, REQ-032] (changed in v1.2 by CR-002)
 ```
+Scenario: Several categories with differing saved marks (CR-002)
+  Given "القداس" and "التسبحة" on 2026-12-01 are saved with different marks
+  When I select both
+  Then all members show Absent (nothing pre-filled) and the overwrite notice is shown
+  And after Save both sessions hold the new marks and other categories' sessions are untouched
 Scenario: Edit existing session
   Given "القداس" on 2026-12-01 was saved with "مينا" absent
   When I choose the same class, category and date
@@ -185,6 +213,25 @@ Scenario: Counts and %
   Then "مينا" shows Present 3, Absent 1, 75%, and the session count is 4
 Scenario: Member with no records
   Then their % shows "–"
+Scenario: Two categories selected (CR-001)
+  Given in range "مينا" has 3 present, 1 absent in "القداس" and 1 present, 1 absent in "التسبحة"
+  And "القداس" has 4 sessions and "التسبحة" has 2 sessions in range
+  When I select categories "القداس" and "التسبحة"
+  Then "مينا" shows Present 4, Absent 2, 67%
+  And the session count is 6
+Scenario: One category selected (CR-001)
+  When I select only "القداس"
+  Then rows, percentages and session count are computed over "القداس" sessions only
+Scenario: No category selected = all (CR-001)
+  Given categories were selected
+  When I clear the selection
+  Then the filter reads "All categories" and results cover every category in the range
+Scenario: Selected category has no sessions in range (CR-001)
+  Given "القداس" has sessions and "الإيشارب" has none in range
+  When I select both
+  Then results cover "القداس" sessions only and the session count excludes "الإيشارب"
+  When I select only "الإيشارب"
+  Then I see the empty-state message and Export PDF is disabled
 Scenario: Invalid range
   When From is after To
   Then I see an error and results are not updated
@@ -201,6 +248,12 @@ Scenario: Print to PDF (Arabic)
   Then the browser print dialog opens
   And the preview is RTL and shows app name, class name, category, date range, print date and the member table
   And navigation/buttons are hidden
+Scenario: Print header with multiple categories (CR-001)
+  Given categories "القداس" and "التسبحة" are selected
+  When I tap "Export PDF"
+  Then the print header lists "القداس" and "التسبحة" as the category value
+  And with no category selected the header shows "All categories" / «كل الفئات»
+  And a long list of names wraps within the header without clipping
 Scenario: English
   Given the UI is English
   Then the print preview is English, LTR
