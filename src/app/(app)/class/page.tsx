@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
+import { ClassIdGate } from "@/components/ClassIdGate";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { cn, focusRing } from "@/lib/cn";
+import { classHref } from "@/lib/class-url";
 import { getClass } from "@/lib/data/classes";
 import { dataErrorKey, type ErrorKey } from "@/lib/errors";
 
@@ -26,12 +27,15 @@ const linkPrimary = cn(linkBase, "bg-primary text-primary-foreground hover:bg-pr
 const linkOutline = cn(linkBase, "border border-input bg-card text-primary hover:bg-background");
 
 /**
- * SCR-003 class hub (US-005). Links to Members, Categories, Attendance and Dashboard.
+ * SCR-003 class hub (US-005) at /class?c=<id>. Links to Members, Categories, Attendance and Dashboard.
  * A class that is missing or not yours reads as permission-denied and shows "Class not found".
  */
 export default function ClassHubPage() {
+  return <ClassIdGate>{(classId) => <ClassHub classId={classId} />}</ClassIdGate>;
+}
+
+function ClassHub({ classId }: { classId: string }) {
   const t = useTranslations();
-  const { classId } = useParams<{ classId: string }>();
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -94,21 +98,20 @@ export default function ClassHubPage() {
     );
   }
 
-  const base = `/classes/${encodeURIComponent(classId)}`;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={state.name} back={{ href: "/classes", label: t("class.back") }} />
       <nav className="grid grid-cols-2 gap-3">
-        <Link href={`${base}/attendance`} className={linkPrimary}>
+        <Link href={classHref(classId, "attendance")} className={linkPrimary}>
           {t("class.takeAttendance")}
         </Link>
-        <Link href={`${base}/dashboard`} className={linkOutline}>
+        <Link href={classHref(classId, "dashboard")} className={linkOutline}>
           {t("class.dashboard")}
         </Link>
-        <Link href={`${base}/members`} className={linkOutline}>
+        <Link href={classHref(classId, "members")} className={linkOutline}>
           {t("tabs.members")}
         </Link>
-        <Link href={`${base}/categories`} className={linkOutline}>
+        <Link href={classHref(classId, "categories")} className={linkOutline}>
           {t("tabs.categories")}
         </Link>
       </nav>

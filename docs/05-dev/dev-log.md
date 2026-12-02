@@ -599,3 +599,91 @@ Request: "While taking the attendance also I need to select multiple categories.
 - Not covered by automated tests: the page and `saveSessions` (needs the Firestore emulator; the rules tests still cover a single doc).
 - Going back to a previously loaded selection before the new fetch finishes briefly shows the earlier marks until the refetch replaces them.
 - With several categories saved once, the next load of one category alone shows its saved marks; the sessions are independent docs afterwards.
+
+## CR-003 · Installable PWA (2026-12-02)
+
+Request: make 5edma an installable PWA, no new dependencies. No shell: nothing was run (no lint, typecheck, test, build). No git branch.
+
+### What changed
+- `src/app/manifest.ts`: name/short_name "5edma", lang ar, dir rtl, start_url and scope "/", standalone, theme #4338CA, background #F8FAFC, icons 192, 512 and maskable 512.
+- `src/app/icons/[name]/route.tsx`: static route handler (`ImageResponse`, `generateStaticParams`) for `/icons/192`, `/icons/512`, `/icons/180` (apple-touch, full-bleed), `/icons/maskable`. Indigo tile with a Latin "5", no custom font.
+- `src/app/layout.tsx`: metadata `icons` (icon + apple touch), `appleWebApp`, `applicationName`; `viewport.themeColor`; mounts `<ServiceWorkerRegistrar />`.
+- `src/components/ServiceWorkerRegistrar.tsx`: registers `/sw.js` in an effect (no setState); guarded by `shouldRegisterServiceWorker`.
+- `src/lib/pwa.ts` + `tests/unit/pwa.test.ts`: registration guard and `isCacheableAsset`. `public/sw.js` mirrors the latter (cannot import); keep in sync.
+- `public/sw.js`: cache `5edma-static-v1`; precaches offline page and icons; install `skipWaiting`, activate deletes other `5edma-*` caches and `clients.claim()`. Only GET same-origin is handled; cross-origin requests are not intercepted at all. Navigations: network-first, never stored, fallback `/offline.html`. Static assets (`/_next/static/*`, icons, offline page): cache-first. Everything else (API, app pages, RSC payloads) goes straight to the network. To force a refresh, bump `VERSION`.
+- `public/offline.html`: self-contained; ar/en by `navigator.language`, sets `lang`/`dir`, Retry button (reloads).
+- `next.config.ts`: `headers()` for `/sw.js`: `Cache-Control: no-cache, no-store, must-revalidate`, `Service-Worker-Allowed: /`, JS content type.
+
+### CSP note (for TASK-013)
+No CSP exists yet in the config, so none was added. When it is added it must include `worker-src 'self'` and `manifest-src 'self'` (plus `img-src 'self'` for the icons). Also `/icons/*` and `/manifest.webmanifest` must not be blocked by any auth guard or rewrite.
+
+### Logout and shared devices
+Logout is unaffected: auth is Firebase client-side (IndexedDB) and the worker never touches Firebase/Google traffic. No authenticated HTML or data is stored in Cache Storage (only public static assets), so a later user of a shared device cannot read the previous user's data from the worker cache. Firestore offline persistence is separate and unchanged. An installed app on a shared device stays a normal browser profile: logging out clears the session as before.
+
+### Manual PWA checks
+1. `npm run build && npm start` (the worker registers in production only). Chrome DevTools > Application: Manifest shows no errors and the 3 icons; Service Workers shows `sw.js` activated; Cache Storage has `5edma-static-v1` with only static/offline entries.
+2. Lighthouse (Chrome) PWA/installability check passes (needs HTTPS or localhost).
+3. Android Chrome: install prompt / "Install app"; opens standalone with the indigo theme colour and a correct (maskable) icon.
+4. iOS Safari: Share > Add to Home Screen; check the icon and the standalone launch.
+5. Offline: in DevTools set Network to Offline and reload a page: the Arabic/English offline page appears; Retry works when back online.
+6. Deploy a change, reload twice: new worker takes over; old cache is gone. Log out/in works normally.
+7. Confirm in the Network tab that Firebase/Firestore requests show no "from ServiceWorker".
+
+### Known limitations and risks
+- Not executed. Check first: lint, typecheck, `npm test`, build (especially `ImageResponse` JSX in a route handler and the `[name]` params typing).
+- Whether `generateStaticParams` + `force-static` works for an `ImageResponse` route in this Next 16 build was not verified.
+- Offline fallback only for navigations; no offline use of the app itself (by design).
+- The cached icon/offline entries are cache-first with no URL versioning: a changed icon needs a `VERSION` bump.
+- The (not yet existing) auth guard might redirect the offline fallback; it is a static file so it should not.
+
+## TASK-019 · Fixed class URLs (2026-12-03)
+
+Implements the prerequisite for REQ-040 (ADR-002). No shell: nothing was run (no lint, typecheck, test, build). No git branch (not a repo in my session).
+
+### What changed
+- New routes: `src/app/(app)/class/page.tsx` (hub, `/class?c=<id>`), `class/members|categories|attendance|dashboard/page.tsx`. Same behaviour as before; each old page body is now a `...View({ classId })` component, and the default export is `<ClassIdGate>{(id) => <View classId={id} />}</ClassIdGate>`.
+- `src/lib/use-class-id.ts`: `useClassId()` reads `?c=` with `useSearchParams()` and returns the id or null (`isDocId`).
+- `src/components/ClassIdGate.tsx`: wraps the screen in the required `<Suspense>` (skeleton fallback) and shows "Class not found" (+ link to `/classes`) for a missing or malformed id, before any Firestore call (the view is not mounted).
+- `src/lib/class-url.ts`: `classHref(id, section?)` builds every class URL (id URL-encoded). Used by the class list link, the redirect after creating a class (`CreateClassDialog`), the hub links, all back links and the attendance "add categories / members" links.
+- `tests/unit/class-url.test.ts`: tests for `classHref`.
+- Docs: `test-cases.md` (TC-008), `test-plan.md`, `design-spec.md` (SCR-003/004/005 routes), `architecture.md` folder tree, `tasks.md` (TASK-005 note and TASK-019 status). Older dev-log entries keep the old URLs as history.
+
+### Could not delete (no shell): please delete manually
+- The whole directory `src/app/(app)/classes/[classId]/` (5 files: `page.tsx`, `members/page.tsx`, `categories/page.tsx`, `attendance/page.tsx`, `dashboard/page.tsx`). I overwrote each with a stub that calls `notFound()`, so the old URLs answer 404 and no content remains, but the `[classId]` segment still exists until the directory is deleted. Acceptance ("no `[classId]` segment remains") is NOT met until then.
+- `src/components/ClassSubPagePlaceholder.tsx` (now an empty module `export {}`, unused). The `common.comingSoon` message key may now be unused too.
+
+### How to test manually
+1. Create a class: you land on `/class?c=<id>`. From the list, open a class: same URL.
+2. Hub: each of the four links opens its screen at `/class/<section>?c=<id>`; back links return to the hub; the hub back link goes to `/classes`.
+3. `/class`, `/class?c=`, `/class?c=a%2Fb`, `/class/members` (no id): "Class not found", and no Firestore request in the Network tab.
+4. Another user's id: "Class not found" as before. Old `/classes/<id>` URLs: 404.
+5. Reload a sub-page: it still loads (id comes from the query string).
+
+### Known limitations and risks
+- Not executed. Check first: `npm run lint` (`react-hooks/set-state-in-effect`: the effects were moved unchanged), typecheck, `npm test`, `npm run build` (the build must prerender the five pages with `useSearchParams` inside Suspense; the `[classId]` stubs call `notFound()` in a dynamic route).
+- The not-found state of the sub-pages exists twice (gate, for a bad id; view, for a missing or foreign class). Unchanged behaviour, slightly duplicated markup.
+- Not changed (out of scope): `public/sw.js` and `src/lib/pwa.ts` do not reference class URLs yet (TASK-020).
+
+## CR-005 · Attendance: per-category check beside each name (2026-12-03)
+
+Request: "beside the name I need to check the attended category; remove the category field from top." Supersedes the CR-002 selector. No shell: nothing was run (no lint, typecheck, test, build). No git branch.
+
+### What changed
+- `src/app/(app)/class/attendance/page.tsx`: rewritten. Top has only the date picker. Each member row = name on top, wrapping chips below (one `<label>` + sr-only checkbox per category, min-h 44px, visible check icon, `aria-label` "member — category", locale-sorted categories). On load for the date it fetches the sessions of ALL categories (`getExistingSessions`, parallel `getDoc`; no rules/index change) and prefills the grid. Loading is derived from a key (`date|attempt|sessionAttempt`), no setState in effect bodies. Save is disabled while loading/saving or with nothing to save; success toast + baseline reset; failure toast, marks kept. Discard confirm only on date change while dirty. Empty states (no categories / no members) unchanged.
+- `src/lib/attendance.ts`: new `Grid`, `buildGrid`, `toggleCell`, `countChecked`, `isGridDirty`, `sessionsToWrite`. Removed dead `startingMarks`, `sameSelection`, `selectionKey`, `pruneSelection`.
+- `src/lib/data/sessions.ts`: `saveSessions(classId, uid, date, sessions)` takes a categoryId -> marks map; still one `writeBatch`, same fields, `serverTimestamp()`, offline/timeout handling.
+- Messages (en, ar): removed `att.categoriesSelected`, `selectCategory`, `selectCategoryHint`, `overwriteNotice`, `new`, `saved`, `present`, `absent`; added `att.chipLabel`; changed `att.counter` to "Attendance marks: {n}". `att.category` kept (dashboard). `CategoryMultiSelect` and `dashboard-filter` untouched.
+- `tests/unit/attendance.test.ts`: CR-002 tests for removed helpers replaced by tests for the new ones (grid prefill, toggle, count, dirty, which sessions are written, 10 x 100 size).
+- Docs: design-spec SCR-004, project-state CR-005 row.
+
+### How to test manually
+1. Open attendance: only the date at the top; each member shows chips for every category. Check some, Save: Firestore has `{categoryId}_{date}` only for categories with a check.
+2. Reload / change date back: grid prefilled. Uncheck all of a saved category and Save: that session is overwritten with all false. Class with no saved session and no checks: Save disabled.
+3. Check, change the date: discard confirm. Offline Save: error toast, marks kept.
+4. 360px, Arabic/RTL, keyboard (Space toggles, focus outline), 1 and ~10 categories, 100 members.
+
+### Known limitations and risks
+- Not executed. Check first: `npm run lint`, typecheck, `npm test`, build. Tailwind `has-[:focus-visible]:` variant is used for the chip focus ring (needs Tailwind v4 or 3.4+; not verified).
+- The page and `saveSessions` have no automated tests (need the emulator). The bottom-bar counter text changed meaning (total checks, not present of N).
+- A saved session whose category was later deleted is ignored by the grid (cascade deletes it anyway).
+- TCs for REQ-016..020/032 in `docs/06-qa` were not updated (QA's job).

@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 - **Rendering.** The root layout is a server component. It reads the `NEXT_LOCALE` cookie and sets `<html lang dir>`. All data pages are client components (`"use client"`) that call Firebase directly.
-- **Auth state.** An `AuthProvider` wraps `onAuthStateChanged`. The `(app)` route group layout shows a spinner until auth resolves, then redirects to `/login` if there is no user (REQ-004). After logout it calls `router.replace('/login')`. The Firestore cache is **memory-only** (no IndexedDB persistence), so Back or a shared device cannot show data after logout (US-003).
+- **Auth state.** An `AuthProvider` wraps `onAuthStateChanged`. The `(app)` route group layout shows a spinner until auth resolves, then redirects to `/login` if there is no user (REQ-004). After logout it calls `router.replace('/login')`. ~~The Firestore cache is memory-only.~~ **Changed by CR-004 (ADR-002):** the Firestore cache is now persistent (IndexedDB, multi-tab). Logout wipes it (flush or warn, `terminate()` + `clearIndexedDbPersistence()`, hard reload to `/login`), so Back or a shared device cannot show data after logout (US-003, REQ-041). See section 9.
 - **Auth init.** Use `initializeAuth(app, { persistence: browserLocalPersistence })` with no popup/redirect resolver. This avoids the auth iframe and keeps the CSP tight.
 - **i18n.** next-intl is set up **without i18n routing**: no `/ar` URL prefixes. `src/i18n/request.ts` reads the `NEXT_LOCALE` cookie (default `ar`). The language switch calls a server action that sets the cookie (1 year), then `router.refresh()` (REQ-030).
 - **Formats (REQ-031, BR-09).** `lib/dates.ts` provides:
@@ -70,7 +70,7 @@ Sample session:
 ```
 
 **Write flows**
-- **Save attendance (REQ-018).** `setDoc(sessionRef, { ownerUid, categoryId, date, marks: <every current member → bool, default false>, updatedAt: serverTimestamp() })`.
+- **Save attendance (REQ-018).** (CR-004: the write is queued locally and **not awaited**; the 15 s timeout and the "fails when offline" check are removed, see section 9.) `setDoc(sessionRef, { ownerUid, categoryId, date, marks: <every current member → bool, default false>, updatedAt: serverTimestamp() })`.
 - **Delete member (REQ-012, BR-08).**
   1. Query the class's sessions (`ownerUid == uid`).
   2. For each session where `marks[memberId]` exists, `updateDoc(…, { ['marks.' + memberId]: deleteField(), updatedAt })` in `writeBatch` chunks of at most 450 writes.
@@ -219,8 +219,8 @@ if (categoryId !== 'all') q = query(q, where('categoryId', '==', categoryId));
 │  │  ├─ page.tsx               # → /classes
 │  │  ├─ (auth)/login/page.tsx  (auth)/signup/page.tsx
 │  │  └─ (app)/layout.tsx       # AuthGuard + top bar (language switch, logout)
-│  │     └─ classes/page.tsx
-│  │        └─ [classId]/ page.tsx (class hub) · members/ · categories/ · attendance/ · dashboard/
+│  │     ├─ classes/page.tsx
+│  │     └─ class/ page.tsx (class hub, `?c=<id>`) · members/ · categories/ · attendance/ · dashboard/
 │  ├─ components/               # Button, TextField, ConfirmDialog, Toast, LanguageSwitch, EmptyState, PageHeader
 │  ├─ i18n/ request.ts  actions.ts   # cookie-based locale, setLocale server action
 │  └─ lib/
@@ -259,7 +259,7 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=
   - Firebase Auth email/password. The client enforces a minimum of 8 characters (Firebase's own minimum is 6). If the console offers a password policy, set it to min 8.
   - Enable **email enumeration protection**. Firebase still reports "email already in use" on sign-up, as REQ-005/US-001 require.
   - Firebase Auth applies its own brute-force throttling.
-- **Session (V3).** Firebase ID tokens (1 h) and the refresh token sit in localStorage via `browserLocalPersistence`. Logout calls `signOut()`. The Firestore cache is memory-only.
+- **Session (V3).** Firebase ID tokens (1 h) and the refresh token sit in localStorage via `browserLocalPersistence`. Logout calls `signOut()` after wiping the Firestore cache (CR-004; it was memory-only before, now IndexedDB, wiped on logout and on uid change).
 - **Config (V14).** Security headers in `next.config.ts` → `headers()` for `/:path*`:
   - `Content-Security-Policy`:
     - `default-src 'self'`
@@ -300,5 +300,16 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=
    4. Print.
    5. Check the headers at securityheaders.com.
    6. Confirm a second account cannot open the first account's class URL.
+
+## 9. Offline & sync (CR-004, ADR-002)
+
+- **Cache.** `persistentLocalCache` + `persistentMultipleTabManager` (IndexedDB probe first; memory fallback plus a notice). `navigator.storage.persist()` is requested after login. Replaces the memory-only cache.
+- **Writes.** Applied locally at once and queued by the Firestore SDK (ordered, survives restart, batches stay atomic). The data layer never awaits a write for the UI; it hands the promise to `SyncTracker` (`src/lib/sync/`), which keeps a journal in `localStorage` (count N), moves rejected changes to a failed list (retry / discard) and calls `waitForPendingWrites()` to detect "all synced". New-document IDs are generated on the client.
+- **Reads.** `readDocs` / `readDoc` helpers: cache source when offline, server with a 4 s fallback to the cache when online. A `warmUp()` job after login / on online launch (at most every 12 h per class) loads members, categories and the last 90 days of sessions.
+- **Status.** `SyncProvider` + a pill in `AppHeader`: Online, Offline, N waiting, All synced, Sync error (details sheet). Text plus icon, ar/en.
+- **Shell.** Class pages move to fixed URLs (`/class`, `/class/members`, `/class/categories`, `/class/attendance`, `/class/dashboard`, id in `?c=`), replacing `/classes/[classId]/…`. `sw.js` v2 precaches the nine documents and their `/_next/static` files at install, serves navigations network-first (3 s timeout) with a cache fallback, keeps static assets cache-first, and still never touches cross-origin or user data.
+- **Auth.** Stored session works offline; sign-up and first login need a connection (REQ-044).
+- **Data impact.** No schema, rules or index change. The dashboard ignores sessions whose category no longer exists. Last-write-wins per document (REQ-043).
+- **Not changed.** Spark plan, no Functions, no new services or secrets.
 
 Note: the Vercel Hobby plan is for non-commercial use. That fits Andrew's own church project (Q-00). Switch to Pro if it ever becomes commercial.

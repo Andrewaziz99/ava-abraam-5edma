@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
+import { classHref } from "@/lib/class-url";
 import { listClasses, type ClassItem } from "@/lib/data/classes";
 import { sortByName } from "@/lib/names";
 
@@ -93,7 +94,7 @@ export default function ClassesPage() {
           {sorted.map((c) => (
             <li key={c.id} className="border-b border-border last:border-b-0">
               <Link
-                href={`/classes/${encodeURIComponent(c.id)}`}
+                href={classHref(c.id)}
                 className={cn("flex h-14 items-center gap-2 px-4 text-base hover:bg-background", focusRing)}
               >
                 <span dir="auto" title={c.name} className="min-w-0 flex-1 truncate">

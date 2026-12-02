@@ -1,53 +1,102 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildGrid,
   buildMarks,
+  countChecked,
   countPresent,
   initialMarks,
   isDirty,
+  isGridDirty,
   isIsoDate,
   isSelectableDate,
   parseStoredMarks,
-  pruneSelection,
-  sameSelection,
-  selectionKey,
   sessionId,
-  startingMarks,
+  sessionsToWrite,
+  toggleCell,
 } from "@/lib/attendance";
 
-describe("startingMarks (CR-002)", () => {
-  it("uses the saved marks when exactly one category is selected", () => {
-    expect(startingMarks(["a", "b"], [{ a: true, b: false }])).toEqual({ a: true, b: false });
+describe("buildGrid (CR-005)", () => {
+  it("prefills each category from its saved marks; a category without a session is all unchecked", () => {
+    expect(buildGrid(["a", "b"], ["c1", "c2"], { c1: { a: true, b: false }, c2: null })).toEqual({
+      c1: { a: true, b: false },
+      c2: { a: false, b: false },
+    });
   });
 
-  it("defaults to all-absent for one category without a saved session", () => {
-    expect(startingMarks(["a", "b"], [null])).toEqual({ a: false, b: false });
+  it("treats a missing category entry as no session and a member added later as unchecked", () => {
+    expect(buildGrid(["a", "new"], ["c1", "c2"], { c1: { a: true } })).toEqual({
+      c1: { a: true, new: false },
+      c2: { a: false, new: false },
+    });
   });
 
-  it("pre-fills nothing when several categories are selected, even if some sessions exist", () => {
-    expect(startingMarks(["a", "b"], [{ a: true, b: true }, null])).toEqual({ a: false, b: false });
-  });
-
-  it("treats a member added after saving as absent", () => {
-    expect(startingMarks(["a", "new"], [{ a: true }])).toEqual({ a: true, new: false });
+  it("handles 10 categories x 100 members", () => {
+    const m = Array.from({ length: 100 }, (_, i) => `m${i}`);
+    const c = Array.from({ length: 10 }, (_, i) => `c${i}`);
+    const g = buildGrid(m, c, {});
+    expect(Object.keys(g)).toHaveLength(10);
+    expect(countChecked(m, c, g)).toBe(0);
   });
 });
 
-describe("sameSelection / selectionKey / pruneSelection", () => {
-  it("compares selections regardless of order", () => {
-    expect(sameSelection(["a", "b"], ["b", "a"])).toBe(true);
-    expect(sameSelection(["a"], ["a", "b"])).toBe(false);
-    expect(sameSelection([], [])).toBe(true);
-    expect(sameSelection(["a", "a"], ["a"])).toBe(true);
+describe("toggleCell / countChecked", () => {
+  it("flips one cell without mutating the input", () => {
+    const g = buildGrid(["a", "b"], ["c1", "c2"], {});
+    const g2 = toggleCell(g, "c2", "b");
+    expect(g2.c2).toEqual({ a: false, b: true });
+    expect(g2.c1).toEqual({ a: false, b: false });
+    expect(g.c2).toEqual({ a: false, b: false });
+    expect(toggleCell(g2, "c2", "b").c2).toEqual({ a: false, b: false });
   });
 
-  it("builds an order-insensitive key including the date", () => {
-    expect(selectionKey(["b", "a"], "2026-12-01")).toBe(selectionKey(["a", "b"], "2026-12-01"));
-    expect(selectionKey(["a"], "2026-12-01")).not.toBe(selectionKey(["a"], "2026-12-02"));
-    expect(selectionKey(["a"], "2026-12-01")).not.toBe(selectionKey(["a", "b"], "2026-12-01"));
+  it("counts checked cells across categories, current members only", () => {
+    const g = { c1: { a: true, b: true, gone: true }, c2: { a: true, b: false } };
+    expect(countChecked(["a", "b"], ["c1", "c2"], g)).toBe(3);
+    expect(countChecked(["a", "b"], ["c1", "c2", "c3"], g)).toBe(3);
+  });
+});
+
+describe("isGridDirty", () => {
+  const base = buildGrid(["a", "b"], ["c1", "c2"], { c1: { a: true } });
+
+  it("is false when nothing changed", () => {
+    expect(isGridDirty(["a", "b"], ["c1", "c2"], base, base)).toBe(false);
   });
 
-  it("drops unknown and duplicate IDs, keeping order", () => {
-    expect(pruneSelection(["b", "x", "a", "b"], ["a", "b"])).toEqual(["b", "a"]);
+  it("is true when any cell in any category changed", () => {
+    expect(isGridDirty(["a", "b"], ["c1", "c2"], toggleCell(base, "c2", "b"), base)).toBe(true);
+    expect(isGridDirty(["a", "b"], ["c1", "c2"], toggleCell(base, "c1", "a"), base)).toBe(true);
+  });
+
+  it("is false again after toggling a cell twice", () => {
+    expect(isGridDirty(["a", "b"], ["c1", "c2"], toggleCell(toggleCell(base, "c2", "a"), "c2", "a"), base)).toBe(false);
+  });
+});
+
+describe("sessionsToWrite", () => {
+  const members = ["a", "b"];
+  const cats = ["c1", "c2", "c3"];
+
+  it("writes only categories with a check or an existing session; each holds all members", () => {
+    const grid = buildGrid(members, cats, {});
+    const checked = toggleCell(grid, "c1", "a");
+    const out = sessionsToWrite(members, cats, checked, { c1: null, c2: { a: true, b: false }, c3: null });
+    expect(out).toEqual({ c1: { a: true, b: false }, c2: { a: false, b: false } });
+  });
+
+  it("overwrites an existing session that was fully unchecked", () => {
+    const grid = buildGrid(members, cats, { c2: { a: true } });
+    const cleared = toggleCell(grid, "c2", "a");
+    expect(sessionsToWrite(members, cats, cleared, { c2: { a: true } })).toEqual({ c2: { a: false, b: false } });
+  });
+
+  it("writes nothing with no checks and no existing sessions", () => {
+    expect(sessionsToWrite(members, cats, buildGrid(members, cats, {}), {})).toEqual({});
+  });
+
+  it("drops marks of removed members", () => {
+    const out = sessionsToWrite(["a"], ["c1"], { c1: { a: true, gone: true } }, {});
+    expect(out).toEqual({ c1: { a: true } });
   });
 });
 

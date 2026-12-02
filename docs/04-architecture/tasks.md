@@ -71,7 +71,7 @@ Every task's DoD also includes:
 - Notes:
   - `lib/data/classes.ts`: create, list with `where ownerUid`, and get.
   - `/classes` list is Collator-sorted, with an empty state and a create form (trim, 1–60 characters).
-  - `/classes/[classId]` hub links to Members, Categories, Attendance and Dashboard.
+  - The class hub (`/class?c=<id>` since TASK-019; was `/classes/[classId]`) links to Members, Categories, Attendance and Dashboard.
   - `permission-denied` or a missing class shows a "Class not found" state.
 - Acceptance: US-004 and US-005 scenarios pass, including the S2 URL access test.
 
@@ -187,3 +187,123 @@ Every task's DoD also includes:
 | NFR-004 | 008, 010, 013 | | |
 
 Every US-001…US-014 maps to at least one TASK. Estimate gap: none. 56 h is under the 60 h target and well under the solution-architect thin-MVP figure (146 h), thanks to the Andrew-approved simplifications (no Functions, no sharing, no consent, browser print). There is no buffer beyond the ~4 h of headroom, so a slip in design-spec delivery or in TASK-008 goes straight into the date.
+
+---
+
+# CR-004 — Offline-first with automatic sync (added 2026-12-02, plan v1.1)
+
+Decision record: `docs/decisions/ADR-002-offline-first.md`. Requirements: SRS v1.4 REQ-036…044, NFR-008. User stories: US-016… (the analyst is adding the offline stories; where `US-016+` appears below, replace it with the exact IDs from `user-stories.md`).
+Status of the plan: **proposed, needs Andrew's approval** (decisions D1 to D3 in the summary at the end).
+All CR-004 tasks use the same Definition of done as above, plus: no data-layer promise is awaited for the UI; new strings in ar and en; works with the Firestore emulator and with the Network set to Offline in DevTools.
+Note: TASK-001…011 and the CRs were written without a shell and were **never run**. TASK-014 starts with a verify run (install, lint, typecheck, test, build); if it finds problems, that time is not included in the estimates below.
+
+## Sprint 3 (CR-004) · goal: the installed app opens offline, works offline and syncs on reconnect (demo: airplane mode → take attendance and add a member → reconnect → data in Firestore)
+
+**TASK-014 · Spike + persistent cache switch** · deps: – · est: **4 h** · dev A
+- Implements: REQ-036, NFR-008 · Stories: US-016+
+- Notes:
+  - Run the verify run first.
+  - `src/lib/firebase.ts`: `persistentLocalCache({ tabManager: persistentMultipleTabManager() })`, IndexedDB probe with `memoryLocalCache()` fallback, `navigator.storage.persist()` after login, wipe-before-init gate for the `5edma.wipe` flag (async "storage ready" in `AuthProvider`).
+  - Spike (build + `next start`): confirm that a document fetched online is returned offline by `getDocs`/`getDocFromCache`, that a queued `setDoc` survives a reload, and that the chunk-scan regex in ADR-002 §4 finds the route chunks in the HTML. Record results in the dev-log. If the chunk scan fails, switch TASK-020 to Serwist and tell the architect.
+- Acceptance: after one online login, reload with Network = Offline shows the classes list from IndexedDB; the spike results are in the dev-log; the memory fallback shows a notice (NFR-008).
+
+**TASK-015 · Sync core (tracker, journal, provider)** · deps: TASK-014 · est: **5 h** · dev A
+- Implements: REQ-038, REQ-039, REQ-042, REQ-043 · Stories: US-016+
+- Notes:
+  - `src/lib/sync/`: `SyncTracker.track(meta, promise)` (journal in `localStorage`, count N, move rejections to a failed list with a localized reason, retry/discard hooks), connectivity (browser `online`/`offline` plus a sentinel `classes` listener with `includeMetadataChanges`), `waitForPendingWrites()` after each write, on reconnect, on focus and on `visibilitychange`, and `SyncProvider` + `useSync()` state: `online | offline | pending(N) | synced | error`.
+  - Pure parts unit-tested.
+- Acceptance: with the emulator and `disableNetwork`, N goes 0 → 2 → 0 and the state returns to "synced"; a rejected write appears in the failed list; the journal survives a reload.
+
+**TASK-016 · Data layer: non-blocking writes, cache-aware reads, warm-up** · deps: TASK-015 · est: **6 h** · dev B
+- Implements: REQ-037, REQ-038, REQ-043 · Stories: US-016+
+- Notes:
+  - `classes.ts`, `members.ts`, `categories.ts`, `sessions.ts`: client-generated ids (`addDoc` becomes `setDoc`), writes handed to `track()` and not awaited, remove the `navigator.onLine` check and `SAVE_TIMEOUT_MS`. The delete cascades stay as they are (one logical change each).
+  - `readDocs` / `readDoc` helpers (cache source offline, 4 s fallback online); `getSessionMarks` treats `unavailable` as "not saved on this device".
+  - `warmUp()` after login and on online launch (max once per 12 h per class): members, categories, last 90 days of sessions.
+  - Dashboard: ignore sessions whose `categoryId` is not in the current category list (orphan fix).
+- Acceptance: offline, each write returns at once and the change appears in the next read; reconnect sends it; a multi-category save is one atomic batch; the dashboard count ignores orphan sessions.
+
+**TASK-017 · Offline behaviour review: attendance, members, categories, classes, dashboard** · deps: TASK-016 · est: **5 h** · dev B
+- Implements: REQ-020, REQ-036, REQ-037 · Stories: US-016+, US-010, US-011
+- Notes:
+  - Walk each screen offline and fix: success message "Saved on this device, waiting to sync" on attendance (REQ-020), refetch after local writes, duplicate-name checks against cached lists, delete confirmations (cascade text states that older sessions may keep leftovers), "Showing data saved on this device" banner, empty states that do not say "no data" when the cache was never warmed, language switch disabled offline with a message, Retry buttons.
+  - Check the discard-unsaved logic still works.
+- Acceptance: every action in REQ-037 completes offline with visible feedback, none shows an error, none hangs.
+
+**TASK-018 · Sync status UI + failed-changes sheet** · deps: TASK-015 · est: **5 h** · dev A (design review by Andrew)
+- Implements: REQ-039, REQ-042 · Stories: US-016+ · Screens: header pill (new SCR, to be added to design-spec)
+- Notes:
+  - Pill in `AppHeader`: Online, Offline, "N changes waiting to sync", "All changes synced" (3 s), "Sync error" with Details.
+  - Details sheet: failed changes with reason, Retry, Discard; "Ready for offline" and last-synced line.
+  - Text plus icon (not colour only), `role="status"`, ar/en, 360 px.
+- Acceptance: each state is reachable in the emulator; screen reader announces changes; the failed-change flow works in-session.
+
+**TASK-019 · Fixed class URLs (`/class?c=<id>`)** · deps: TASK-008, TASK-010 (done) · est: **4 h** · dev B · status: **Done (pending review/QA), unverified (commands not run; the old `[classId]` directory could not be deleted, see dev-log)**
+- Implements: REQ-040 (prerequisite) · Stories: US-016+
+- Notes: move `(app)/classes/[classId]/*` to `(app)/class/*`; read the id with `useSearchParams` in `<Suspense>`; update every `Link`/`router.push`, the hub links, the print header, tests and QA test-case URLs; unknown or missing id shows "Class not found". **Recommended inside v0.1**, so no URL change happens after release.
+- Acceptance: all five screens work at the new URLs; old URLs are gone; no `[classId]` segment remains.
+
+**TASK-020 · Service worker: app shell offline** · deps: TASK-014, TASK-019 · est: **6 h** · dev A
+- Implements: REQ-040, REQ-035 · Stories: US-015, US-016+
+- Notes:
+  - `public/sw.js` v2: install precaches the nine documents plus their `/_next/static` files (HTML scan), navigations network-first with 3 s timeout and cache fallback by pathname (search ignored, only 200 non-redirected responses are stored), static assets cache-first, cache name with build id, old caches deleted on activate, `refresh-shell` message after a language switch.
+  - Keep `src/lib/pwa.ts` and its tests in sync with `sw.js`.
+  - Verify a soft navigation offline falls back to a hard navigation and is served from the cache.
+- Acceptance: installed or visited app, airplane mode, launch from the icon: the classes list and all five class screens load with no network, in both languages; an unknown URL shows `/offline.html`; a deploy updates on the next online launch.
+
+**TASK-021 · Logout wipe, uid-change wipe, offline auth messages** · deps: TASK-014, TASK-015 · est: **5 h** · dev A
+- Implements: REQ-003, REQ-004, REQ-041, REQ-044 · Stories: US-003, US-016+
+- Notes:
+  - `logOut()` per ADR-002 §6: flush with a 5 s timeout, confirm dialog when N > 0, `terminate` + `clearIndexedDbPersistence`, `signOut`, clear journal and flags, hard reload to `/login`; startup wipe when the flag is still set.
+  - Wipe when a different uid logs in on the same device.
+  - Map `auth/network-request-failed` to the "Connection needed" message for sign-up and login (REQ-044).
+  - Login page notice when the session ended with pending changes.
+- Acceptance: logout online with pending changes sends them first; logout offline shows the warning, and Cancel keeps everything; after logout IndexedDB holds no 5edma data (checked in DevTools); user B logging in after user A sees nothing of A.
+
+**TASK-022 · Automated tests for offline and sync** · deps: TASK-016, TASK-018, TASK-020, TASK-021 · est: **6 h** · dev B
+- Implements: REQ-036…044 (test coverage) · Stories: US-016+
+- Notes:
+  - Unit: tracker, journal, `readDocs` source choice, orphan filter, chunk-scan regex on fixture HTML, logout decision function.
+  - Emulator integration with `disableNetwork`/`enableNetwork` (memory cache): pending → ack, atomic batch, rejected write, queue order.
+  - Rules tests: delayed create with the date of the day passes; a date more than 3 h ahead is rejected.
+  - Optional Playwright smoke (dev dependency): offline reload, add member offline, reconnect, verify. Include only if time allows; cut first if over budget (about 3 h of the 6).
+- Acceptance: all new tests run in CI; failing sync behaviour is caught by at least one test.
+
+**TASK-023 · Device test pass** · deps: TASK-017, TASK-018, TASK-020, TASK-021 · est: **5 h** · dev A + QA
+- Implements: NFR-008, REQ-036…044 (verification) · Stories: US-016+
+- Notes: run the manual script from ADR-002 §8 on an Android Chrome installed PWA, iOS Safari installed and non-installed, and desktop Chrome/Edge; Arabic RTL; fix or log findings; record in `docs/06-qa`.
+- Acceptance: all P1 cases pass on Android installed and iOS installed; known limits (iOS not installed, 7-day eviction) are documented.
+
+**TASK-024 · CSP, CI, docs** · deps: TASK-020 · est: **2 h** · dev A
+- Implements: NFR-001, NFR-007 · Stories: –
+- Notes: add `worker-src 'self'; manifest-src 'self'` to the CSP in TASK-013; update the README (offline behaviour, how to test offline, how to bump the SW), the privacy text (device storage), `traceability.md` TASK column; add `npm audit` check for any new dependency.
+- Acceptance: securityheaders grade unchanged; the SW registers under the CSP; docs updated.
+
+### CR-004 totals
+| | Hours |
+|---|---|
+| TASK-014 … TASK-024 | **53 h** |
+| Contingency (15%, mostly device-specific surprises and the never-run baseline) | 8 h |
+| **Total with contingency** | **61 h** |
+
+### REQ → TASK (CR-004)
+| REQ | TASK | REQ | TASK |
+|-----|------|-----|------|
+| REQ-036 | 014, 016, 017, 020 | REQ-041 | 021 |
+| REQ-037 | 016, 017 | REQ-042 | 015, 018 |
+| REQ-038 | 015, 016 | REQ-043 | 015, 016 |
+| REQ-039 | 015, 018 | REQ-044 | 021 |
+| REQ-040 | 019, 020 | NFR-008 | 014, 023 |
+| REQ-003/004/020/035 (changed) | 017, 020, 021 | US-016+ | all CR-004 tasks |
+
+### Schedule impact (assumes 2 developers, 6 productive hours each per day, Sundays off)
+Remaining on the current plan: TASK-012 (3 h) and TASK-013 (4 h) = 7 h, target **Sat 2026-12-05** with about 4 h of headroom.
+
+| Option | v0.1 date | Offline date | Notes |
+|--------|-----------|--------------|-------|
+| **A. Staged (recommended)**: finish 012 and 013 as planned, add TASK-019 (4 h) inside the headroom, release v0.1 without offline; CR-004 follows as v0.2 | **Sat 2026-12-05** (zero buffer) | v0.2: 49 h left after TASK-019, about 4 working days from Mon 7 Dec, so **Thu 10 Dec** (Fri 11 Dec with contingency) | Production gets a first deploy and QA cycle early; offline is released as a second, smaller change. Costs one extra deploy and smoke test (about 2 h, included in TASK-024). |
+| B. All in v0.1 | **Wed 9 Dec** (Thu 10 Dec with contingency) | same | v0.1 slips 4 to 5 days; one release and one QA cycle. |
+
+### Recommended split
+- **v0.1 (Sat 5 Dec):** existing scope plus TASK-019 (fixed class URLs), so URLs do not change after release. Nothing else from CR-004. The memory cache and the offline page from CR-003 stay.
+- **v0.2 (about Thu 10 Dec):** TASK-014 to TASK-018 and TASK-020 to TASK-024 (49 h). If it must be shorter, defer first: the Playwright smoke inside TASK-022 (about 3 h) and the Retry/Discard UI inside TASK-018 (about 2 h; a failed change would then show only the error state and its reason). Do not defer 014, 015, 016, 020 or 021: without them the app does not open offline, loses changes silently, or leaves data on shared phones.

@@ -32,9 +32,9 @@ Build target: Next.js + Tailwind CSS + shadcn/ui-style components · Mobile-firs
 |-----|--------|-------------------|----|--------|
 | SCR-001 | Login / Sign-up (one screen, two modes) | `/login`, `/signup` | US-001, US-002, US-014 | idle, submitting, field errors, auth error, network error |
 | SCR-002 | My classes (+ Create class dialog) | `/classes` | US-003, US-004, US-005 | loading, empty, list, load error, dialog errors |
-| SCR-003 | Class detail: tabs Members / Categories | `/classes/[id]` | US-006, US-007, US-008, US-009 | loading, empty (per tab), list, inline errors, rename dialog, delete confirm, not-found/denied |
-| SCR-004 | Take attendance | `/classes/[id]/attendance` | US-010, US-011 | loading, no members / no categories, new session, saved session (edit), saving, saved, save error |
-| SCR-005 | Dashboard | `/classes/[id]/dashboard` | US-012, US-013 | loading, results, empty (no sessions), invalid range |
+| SCR-003 | Class detail: tabs Members / Categories | `/class?c=<id>` | US-006, US-007, US-008, US-009 | loading, empty (per tab), list, inline errors, rename dialog, delete confirm, not-found/denied |
+| SCR-004 | Take attendance | `/class/attendance?c=<id>` | US-010, US-011 | loading, no members / no categories, new session, saved session (edit), saving, saved, save error |
+| SCR-005 | Dashboard | `/class/dashboard?c=<id>` | US-012, US-013 | loading, results, empty (no sessions), invalid range |
 | SCR-006 | Dashboard print view / PDF | same route, `@media print` | US-013 | single state (current filter) |
 
 Global (all screens): **App header** with app name, language switch (US-014) and Log out (US-003, logged-in only).
@@ -145,21 +145,21 @@ Tap count to the core action: My classes → class → **Take attendance** = 2 t
 ```
  › أسرة مارمرقس
  تسجيل الحضور
- الفئة [ القداس        ▾]   التاريخ [ 30/11/2026 ]
- (Badge) جلسة جديدة  |  جلسة محفوظة — يمكنك التعديل
+ التاريخ [ 30/11/2026 ]
  ┌──────────────────────────────┐
- │ مينا عادل          [ ✓ حاضر ] │  green solid
- │ Peter Samy         [ ✕ غائب ] │  red outline
- │ …                             │
+ │ مينا عادل                     │
+ │ [✓ القداس] [○ الاجتماع] [✓ …] │  chips wrap under the name
+ │ Peter Samy                    │
+ │ [○ القداس] [○ الاجتماع] …     │
  └──────────────────────────────┘
  ┌ sticky bottom bar ────────────┐
- │ حاضر 12 من 30       [  حفظ  ] │
+ │ عدد علامات الحضور: 12  [ حفظ ] │
  └───────────────────────────────┘
 ```
-- The whole row is the toggle: `button role="switch" aria-checked`, min-h 56 px, label = name + state. Default is **Absent** for a new session.
-- Category: native `<select>` (first category preselected). Date: native `<input type=date max=today>` (Africa/Cairo). Changing either loads that session. If there are unsaved changes, confirm first ("Discard unsaved changes?").
-- Badge shows whether this is a new or saved session. Members added after a saved session appear as Absent.
-- **Saving:** button disabled + spinner. **Saved:** toast "Saved"; the screen stays put and the badge switches to "saved". **Error:** red toast, marks kept, Save enabled again.
+- CR-005 (replaces the CR-002 category selector): there is no category control at the top, only the date. Each member row shows the name, with one toggle chip per class category beneath it (checkbox with a visible check icon + category name, min-h 44 px, wrapping, categories locale-sorted). Checked = attended that category, unchecked = absent. Accessible name: "<member> — <category>".
+- Date: native `<input type=date max=today>` (Africa/Cairo). Changing it loads the saved sessions of ALL categories for that date and prefills the grid; a category without a saved session is all unchecked, members added later are unchecked. If there are unsaved changes, confirm first ("Discard unsaved changes?").
+- Save writes, in one atomic batch, a session per category that has at least one check or already has a saved session; others are not written. Save is disabled while loading/saving or when there is nothing to save.
+- **Saving:** button disabled + spinner. **Saved:** toast "Saved"; the screen stays put. **Error:** red toast, marks kept, Save enabled again.
 - **No members / no categories:** the list is replaced by an Alert with a link to SCR-003 on the right tab.
 - **Loading:** skeleton rows. The bottom bar respects `env(safe-area-inset-bottom)`, and the list gets bottom padding so the last row is not hidden behind the bar.
 

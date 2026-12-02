@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/lib/auth-context";
+import { classHref } from "@/lib/class-url";
 import { createClass } from "@/lib/data/classes";
 import { dataErrorKey, type ErrorKey } from "@/lib/errors";
 import {
@@ -56,7 +57,7 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
     setSubmitting(true);
     try {
       const id = await createClass(auth.user.uid, name);
-      router.push(`/classes/${encodeURIComponent(id)}`);
+      router.push(classHref(id));
       close();
     } catch (e) {
       const key = dataErrorKey(e);

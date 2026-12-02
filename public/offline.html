@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4338CA">
+<title>5edma</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f8fafc;color:#0f172a;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;text-align:center;padding:24px}
+  main{max-width:360px}
+  h1{font-size:1.25rem;margin:0 0 .5rem}
+  p{color:#475569;margin:0 0 1.5rem;line-height:1.6}
+  button{min-height:44px;padding:0 24px;border:0;border-radius:8px;background:#4338ca;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  button:focus-visible{outline:3px solid #6366f1;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="t">You are offline</h1>
+  <p id="m">Check your connection and try again.</p>
+  <button id="r" type="button">Retry</button>
+</main>
+<script>
+  (function () {
+    var ar = (navigator.language || "en").toLowerCase().indexOf("ar") === 0;
+    if (ar) {
+      document.documentElement.lang = "ar";
+      document.documentElement.dir = "rtl";
+      document.getElementById("t").textContent = "لا يوجد اتصال بالإنترنت";
+      document.getElementById("m").textContent = "تحقق من الاتصال ثم حاول مرة أخرى.";
+      document.getElementById("r").textContent = "إعادة المحاولة";
+    }
+    document.getElementById("r").addEventListener("click", function () { location.reload(); });
+  })();
+</script>
+</body>
+</html>

@@ -2,16 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
+import { ClassIdGate } from "@/components/ClassIdGate";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { isIsoDate } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
+import { classHref } from "@/lib/class-url";
 import { aggregate } from "@/lib/dashboard";
 import {
   defaultRange,
@@ -49,13 +50,17 @@ const fieldClass = cn(
   focusRing,
 );
 
-/** Dashboard (SCR-005, US-012): filter by date range and category, per-member present / absent / %. */
+/** Dashboard (SCR-005, US-012) at /class/dashboard?c=<id>. */
 export default function DashboardPage() {
+  return <ClassIdGate>{(classId) => <DashboardView classId={classId} />}</ClassIdGate>;
+}
+
+/** Filter by date range and category, per-member present / absent / %. */
+function DashboardView({ classId }: { classId: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const auth = useAuth();
   const uid = auth.status === "signed-in" ? auth.user.uid : null;
-  const { classId } = useParams<{ classId: string }>();
 
   const [base, setBase] = useState<BaseState>({ status: "loading" });
   const [baseAttempt, setBaseAttempt] = useState(0);
@@ -177,7 +182,7 @@ export default function DashboardPage() {
     setBaseAttempt((n) => n + 1);
   }
 
-  const backHref = `/classes/${encodeURIComponent(classId)}`;
+  const backHref = classHref(classId);
   const header = <PageHeader title={t("dash.title")} back={{ href: backHref, label: t("class.back") }} />;
 
   if (base.status === "loading") {

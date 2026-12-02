@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useParams } from "next/navigation";
 import Link from "next/link";
 import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
+import { ClassIdGate } from "@/components/ClassIdGate";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -13,6 +13,7 @@ import { TextField } from "@/components/TextField";
 import { useToast } from "@/components/Toast";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
+import { classHref } from "@/lib/class-url";
 import { addCategory, deleteCategory, listCategories, renameCategory, type CategoryItem } from "@/lib/data/categories";
 import { getClass } from "@/lib/data/classes";
 import { dataErrorKey, type ErrorKey } from "@/lib/errors";
@@ -41,14 +42,18 @@ function writeErrorKey(error: unknown): ErrorKey {
   return key === "class.notFound" ? "err.unknown" : key;
 }
 
-/** Categories (US-008, US-009): add, locale-sorted list, inline rename, delete with cascade. */
+/** Categories (US-008, US-009) at /class/categories?c=<id>. */
 export default function CategoriesPage() {
+  return <ClassIdGate>{(classId) => <CategoriesView classId={classId} />}</ClassIdGate>;
+}
+
+/** Add, locale-sorted list, inline rename, delete with cascade. */
+function CategoriesView({ classId }: { classId: string }) {
   const t = useTranslations();
   const locale = useLocale();
   const toast = useToast();
   const auth = useAuth();
   const uid = auth.status === "signed-in" ? auth.user.uid : null;
-  const { classId } = useParams<{ classId: string }>();
 
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -193,7 +198,7 @@ export default function CategoriesPage() {
     }
   }
 
-  const backHref = `/classes/${encodeURIComponent(classId)}`;
+  const backHref = classHref(classId);
   const header = <PageHeader title={t("tabs.categories")} back={{ href: backHref, label: t("class.back") }} />;
 
   if (state.status === "loading") {

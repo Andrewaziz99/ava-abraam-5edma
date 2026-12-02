@@ -14,7 +14,7 @@ Accounts: **S1** and **S2** (see the plan, §3). Unless a TC says otherwise, run
 | TC-005 | Double-submit sign up | US-001 | REQ-001 | P3 | M | Double-tap Submit fast → one account, no error toast, button disabled while pending |
 | TC-006 | Login success | US-002 | REQ-002 | P1 | A | Correct credentials → "My classes" |
 | TC-007 | Wrong password / unknown email | US-002 | REQ-005 | P1 | A | Wrong password, then a non-existent email → same generic "Incorrect email or password" for both |
-| TC-008 | Auth guard | US-002 | REQ-004 | P1 | A | Logged out, open `/classes`, `/classes/<id>`, `/classes/<id>/attendance` → redirect to Login |
+| TC-008 | Auth guard | US-002 | REQ-004 | P1 | A | Logged out, open `/classes`, `/class?c=<id>`, `/class/attendance?c=<id>` → redirect to Login |
 | TC-009 | Session persists | US-002 | REQ-002 | P2 | M | Log in, close the tab, reopen → still logged in |
 | TC-010 | Logout | US-003 | REQ-003 | P1 | A | From each app page, tap Log out → Login. Press Back → no class/member data shown (redirect to Login) |
 

@@ -55,33 +55,64 @@ export function isDirty(memberIds: readonly string[], marks: Marks, baseline: Ma
   return memberIds.some((id) => (marks[id] === true) !== (baseline[id] === true));
 }
 
+/** The attendance grid (CR-005): categoryId -> (memberId -> attended). */
+export type Grid = Record<string, Marks>;
+
 /**
- * Starting marks for the chosen categories (CR-002). `saved` holds, per selected category (same order),
- * its saved marks or null. Exactly one category: its saved marks (or all-absent). Several: nothing is
- * pre-filled, everyone starts absent, even when some of the sessions already exist.
+ * The grid the screen starts with: one entry per category, each with one boolean per current member.
+ * `saved` maps categoryId -> saved marks, or null / missing when that category has no session on the date
+ * (all unchecked). Members added after saving are unchecked.
  */
-export function startingMarks(memberIds: readonly string[], saved: readonly (Marks | null)[]): Marks {
-  return initialMarks(memberIds, saved.length === 1 ? saved[0] : null);
+export function buildGrid(
+  memberIds: readonly string[],
+  categoryIds: readonly string[],
+  saved: Readonly<Record<string, Marks | null | undefined>>,
+): Grid {
+  const out: Grid = {};
+  for (const c of categoryIds) out[c] = initialMarks(memberIds, saved[c] ?? null);
+  return out;
 }
 
-/** Order-insensitive equality of two category selections (duplicates ignored). */
-export function sameSelection(a: readonly string[], b: readonly string[]): boolean {
-  const sa = new Set(a);
-  const sb = new Set(b);
-  if (sa.size !== sb.size) return false;
-  for (const id of sa) if (!sb.has(id)) return false;
-  return true;
+/** A new grid with one cell flipped (the input is not mutated). Unknown category: a new row is created. */
+export function toggleCell(grid: Grid, categoryId: string, memberId: string): Grid {
+  const row = grid[categoryId] ?? {};
+  return { ...grid, [categoryId]: { ...row, [memberId]: row[memberId] !== true } };
 }
 
-/** Stable key of a selection + date (used to tell whether loaded data still answers the current choice). */
-export function selectionKey(categoryIds: readonly string[], date: string): string {
-  return `${[...new Set(categoryIds)].sort().join(",")}|${date}`;
+/** Number of checked cells among the given members and categories. */
+export function countChecked(memberIds: readonly string[], categoryIds: readonly string[], grid: Grid): number {
+  let n = 0;
+  for (const c of categoryIds) n += countPresent(memberIds, grid[c] ?? {});
+  return n;
 }
 
-/** Keeps the selected IDs that still exist, without duplicates, in `selected` order. */
-export function pruneSelection(selected: readonly string[], availableIds: readonly string[]): string[] {
-  const available = new Set(availableIds);
-  return [...new Set(selected)].filter((id) => available.has(id));
+/** True when any cell differs from the baseline (missing cells count as unchecked). */
+export function isGridDirty(
+  memberIds: readonly string[],
+  categoryIds: readonly string[],
+  grid: Grid,
+  baseline: Grid,
+): boolean {
+  return categoryIds.some((c) => isDirty(memberIds, grid[c] ?? {}, baseline[c] ?? {}));
+}
+
+/**
+ * The sessions a save must write: categoryId -> marks of ALL current members. A category is written when
+ * at least one member is checked, or when a session already exists for the date (so unchecking everything
+ * overwrites it). Categories with no checks and no saved session are skipped.
+ */
+export function sessionsToWrite(
+  memberIds: readonly string[],
+  categoryIds: readonly string[],
+  grid: Grid,
+  existing: Readonly<Record<string, Marks | null | undefined>>,
+): Record<string, Marks> {
+  const out: Record<string, Marks> = {};
+  for (const c of categoryIds) {
+    const marks = buildMarks(memberIds, grid[c] ?? {});
+    if (existing[c] != null || countPresent(memberIds, marks) > 0) out[c] = marks;
+  }
+  return out;
 }
 
 /** Keeps only boolean values from untrusted stored data. Returns null when it is not an object. */

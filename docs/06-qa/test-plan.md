@@ -46,7 +46,7 @@ Automated E2E is limited to TC tagged **A** in test-cases.md. Print dialogs, PDF
 |-------|-----|-------------|
 | Firestore isolation, 2 accounts | Rules unit tests (CI). Then manually on preview and prod: S2 opens S1's class URL → "Class not found". From the S2 browser console, `getDoc`/`getDocs` on S1's class, members, categories and sessions → `permission-denied`. | Auto + Manual |
 | Write tampering | From the console, as S1: create a class with `ownerUid` = S2, change `ownerUid`, add extra keys, use a future date, send non-bool marks, update or delete a class → all denied | Auto (rules tests) + spot check |
-| Unauthenticated access | Logged out: open `/classes`, `/classes/<id>` → redirect to Login. Anonymous Firestore read → denied. | Auto (E2E) + rules |
+| Unauthenticated access | Logged out: open `/classes`, `/class?c=<id>` → redirect to Login. Anonymous Firestore read → denied. | Auto (E2E) + rules |
 | Secrets in repo | `git grep -iE "api[_-]?key|secret|password|private_key"`. Check that `.env*` is git-ignored except `.env.example`. Firebase web config is public by design, but the API key must be referrer-restricted (TASK-013). | Manual |
 | Security headers | securityheaders.com + `curl -I` on preview/prod: CSP, HSTS, X-Content-Type-Options, Referrer-Policy, frame-ancestors/X-Frame-Options, Permissions-Policy | Manual |
 | Dependencies | `npm audit --audit-level=high` (CI and before release) | Auto |

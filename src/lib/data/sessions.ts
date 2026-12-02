@@ -65,7 +65,7 @@ export async function listSessions(
 }
 
 /**
- * CR-002: which of the given categories already have a saved session on `date`.
+ * CR-002/CR-005: the saved session of each given category on `date` (the whole class's categories).
  * Fetches each session with `getDoc` in parallel. Result maps categoryId -> saved marks, or null when
  * that session does not exist yet.
  */
@@ -85,21 +85,21 @@ export async function getExistingSessions(
 export const MAX_BATCH_SESSIONS = 500;
 
 /**
- * Saves the SAME marks to one session doc per category for `date`, in one atomic `writeBatch`
- * (all or nothing; each `set` creates or overwrites). `marks` must already hold one boolean per
- * current member (`buildMarks`). `updatedAt` is the server time, as the rules require (`== request.time`).
+ * CR-005: saves one session doc per entry of `sessions` (categoryId -> marks) for `date`, in one atomic
+ * `writeBatch` (all or nothing; each `set` creates or overwrites). Each marks object must already hold one
+ * boolean per current member (`sessionsToWrite`). `updatedAt` is the server time, as the rules require
+ * (`== request.time`).
  * Offline: rejects with code `unavailable` (immediately when the browser is offline, or after SAVE_TIMEOUT_MS).
  * The queued batch may still be applied later by the SDK; it carries the same marks the user saw.
  */
 export async function saveSessions(
   classId: string,
   uid: string,
-  categoryIds: readonly string[],
   date: string,
-  marks: Marks,
+  sessions: Readonly<Record<string, Marks>>,
 ): Promise<void> {
-  const ids = [...new Set(categoryIds)];
-  if (ids.length === 0) invalid("No category selected", "app/invalid-id");
+  const ids = Object.keys(sessions);
+  if (ids.length === 0) invalid("Nothing to save", "app/invalid-id");
   if (ids.length > MAX_BATCH_SESSIONS) invalid("Too many categories", "app/invalid-id");
   for (const categoryId of ids) requireIds(classId, categoryId, date);
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -107,7 +107,7 @@ export async function saveSessions(
   }
   const db = requireDb();
   const batch = writeBatch(db);
-  for (const categoryId of ids) {
+  for (const [categoryId, marks] of Object.entries(sessions)) {
     const ref = doc(db, "classes", classId, "sessions", sessionId(categoryId, date));
     batch.set(ref, { ownerUid: uid, categoryId, date, marks, updatedAt: serverTimestamp() });
   }
