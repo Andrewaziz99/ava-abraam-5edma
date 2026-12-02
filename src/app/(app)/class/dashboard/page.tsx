@@ -46,7 +46,7 @@ const linkOutline = cn(
 );
 
 const fieldClass = cn(
-  "h-11 w-full rounded-lg border border-input bg-card px-3 text-base text-foreground disabled:opacity-50",
+  "h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-base text-foreground disabled:opacity-50",
   focusRing,
 );
 
@@ -263,7 +263,7 @@ function DashboardView({ classId }: { classId: string }) {
             </Button>
           }
         />
-        <p dir="auto" className="-mt-2 truncate text-base text-muted-foreground">
+        <p dir="auto" className="-mt-2 text-base break-words text-muted-foreground">
           {base.className}
         </p>
         {aggregated && aggregated.sessionCount === 0 && !loading && (
@@ -346,7 +346,16 @@ function DashboardView({ classId }: { classId: string }) {
           ) : aggregated.rows.length === 0 ? (
             <EmptyState title={t("att.noMembers")} />
           ) : (
-            <div className="print-report overflow-x-auto rounded-xl border border-border bg-card print:overflow-visible print:rounded-none print:border-0 print:bg-transparent">
+            // Scrollable region: focusable so keyboard users can scroll it (the only allowed horizontal scroll).
+            <div
+              role="region"
+              aria-label={t("dash.title")}
+              tabIndex={0}
+              className={cn(
+                "print-report overflow-x-auto rounded-xl border border-border bg-card print:overflow-visible print:rounded-none print:border-0 print:bg-transparent",
+                focusRing,
+              )}
+            >
               <table className="w-full min-w-[22rem] border-collapse text-base print:min-w-0">
                 <caption className="sr-only">{t("dash.title")}</caption>
                 <thead>

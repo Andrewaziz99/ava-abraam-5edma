@@ -28,9 +28,16 @@ Emulators (optional, needs Java 21): `npx firebase emulators:start` (Auth 9099, 
 
 ## Deploy to Vercel
 
-1. Vercel → Add New Project → import this GitHub repo (Next.js is auto-detected; keep defaults).
-2. Settings → Environment Variables: set the four `NEXT_PUBLIC_FIREBASE_*` values (prod project for Production, dev project for Preview). Never set `NEXT_PUBLIC_USE_FIREBASE_EMULATORS`. Redeploy after changes.
-3. Firebase console → Authentication → Authorized domains: add the Vercel domain(s).
-4. Deploy rules/indexes from a dev machine: `npx firebase deploy --only firestore:rules,firestore:indexes --project <alias-or-id>`.
+Manual checklist (details and smoke test: `docs/07-release/deploy-checklist.md`). Use two Firebase projects: `5edma-dev` (Preview) and `5edma-prod` (Production).
 
-PRs get Preview deployments; `main` deploys to Production (only after approval).
+1. Firebase console (each project): enable Authentication → Email/Password and email enumeration protection; create Firestore in production mode (same location for both); register a Web app and copy its config.
+2. Deploy rules and indexes from a dev machine (after `npx firebase login`, with real project IDs in `.firebaserc`): `npx firebase deploy --only firestore:rules,firestore:indexes --project <id>`.
+3. Vercel → Add New Project → import this GitHub repo (framework Next.js, keep defaults).
+4. Vercel → Settings → Environment Variables: set `NEXT_PUBLIC_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_APP_ID` for **Production** (prod project) and for **Preview** (dev project). Never set `NEXT_PUBLIC_USE_FIREBASE_EMULATORS`. Redeploy after any change (values are inlined at build time).
+5. Firebase console → Authentication → Settings → Authorized domains: add the Vercel domain(s) (prod domain to the prod project, preview domain to the dev project).
+6. Google Cloud console → APIs & Services → Credentials: restrict each project's browser API key by HTTP referrer (your domains and `http://localhost:3000/*` for dev) and by API (Identity Toolkit, Token Service, Cloud Firestore).
+7. Open the deployed URL and check the headers at securityheaders.com; with DevTools open, confirm there are no "Content Security Policy" errors in the console while using the app.
+8. Smoke test: sign up, create a class, add members and categories, take attendance, open the dashboard, print to PDF, log out, check that a second account cannot see the first account's data, and install the PWA.
+9. Promote to Production only after Andrew's explicit approval.
+
+PRs get Preview deployments; `main` deploys to Production (only after approval). Security headers and the CSP live in `next.config.ts`; CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests, rules tests, build and `npm audit`.

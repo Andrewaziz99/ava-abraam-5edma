@@ -137,7 +137,7 @@ Every task's DoD also includes:
 - Acceptance:
   - US-013 scenarios pass in Chrome desktop, Android Chrome and iOS Safari: Arabic RTL, English LTR, and 60 members spanning pages with the header repeated.
 
-**TASK-012 · RTL / mobile / a11y polish vs design-spec** · deps: TASK-008, TASK-010 · est: **3 h** · dev A
+**TASK-012 · RTL / mobile / a11y polish vs design-spec** · deps: TASK-008, TASK-010 · est: **3 h** · dev A · status: **Done (pending review/QA), unverified (commands not run; real-device check open, see dev-log)**
 - Implements: NFR-002, NFR-003, NFR-005, NFR-006 · Stories: all (common edge cases)
 - Notes: Check against design-spec at 360 px:
   - Long names truncate.
@@ -162,6 +162,7 @@ Every task's DoD also includes:
   - Run the smoke test on the Vercel URL.
 - Acceptance:
   - The smoke test (architecture §8, step 6) passes on the prod URL.
+- Status: **Code and docs part done (pending review)**, 2026-12-03: headers/CSP, CI audit split, README and `docs/07-release/deploy-checklist.md`. **Manual part open (Andrew)**: Firebase/Vercel/Google Cloud steps, browser CSP check, smoke test, production approval. See dev-log "TASK-013".
   - securityheaders.com grade is A or better.
   - The second-account isolation check passes.
   - 🔒 The production promotion waits for Andrew's approval.

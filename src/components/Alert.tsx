@@ -19,7 +19,7 @@ export function Alert({ title, children }: { title?: string; children: ReactNode
         <circle cx="12" cy="12" r="9" />
         <path d="M12 8v4M12 16h.01" />
       </svg>
-      <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1 break-words">
         {title && <p className="font-semibold">{title}</p>}
         <p>{children}</p>
       </div>

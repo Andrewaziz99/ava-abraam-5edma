@@ -18,8 +18,8 @@ export function EmptyState({ icon, title, body, action }: EmptyStateProps) {
           {icon}
         </div>
       )}
-      <p className="text-lg font-semibold">{title}</p>
-      {body && <p className="text-base text-muted-foreground">{body}</p>}
+      <p className="text-lg font-semibold break-words">{title}</p>
+      {body && <p className="text-base break-words text-muted-foreground">{body}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );

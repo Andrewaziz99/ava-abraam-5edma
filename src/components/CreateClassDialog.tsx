@@ -83,7 +83,7 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
         e.preventDefault();
         if (!submitting) close();
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40"
     >
       <h2 id={titleId} className="text-lg font-bold">
         {t("classes.dialog.title")}

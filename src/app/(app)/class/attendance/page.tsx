@@ -52,7 +52,7 @@ const linkOutline = cn(
 );
 
 const fieldClass = cn(
-  "h-11 w-full rounded-lg border border-input bg-card px-3 text-base text-foreground disabled:opacity-50",
+  "h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-base text-foreground disabled:opacity-50",
   focusRing,
 );
 
@@ -323,7 +323,7 @@ function AttendanceView({ classId }: { classId: string }) {
                     <label
                       key={c.id}
                       className={cn(
-                        "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold",
+                        "inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold",
                         "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
                         isChecked ? "border-success bg-success text-white" : "border-input bg-card text-foreground",
                         saving && "cursor-not-allowed opacity-50",

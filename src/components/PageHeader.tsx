@@ -39,7 +39,7 @@ export function PageHeader({ title, back, actions }: PageHeaderProps) {
         </Link>
       )}
       <div className="flex min-h-11 items-center gap-3">
-        <h1 dir="auto" title={title} className="min-w-0 flex-1 truncate text-2xl font-bold">
+        <h1 dir="auto" className="min-w-0 flex-1 text-2xl font-bold break-words">
           {title}
         </h1>
         {actions && <div className="flex shrink-0 items-center gap-2 print:hidden">{actions}</div>}

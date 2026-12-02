@@ -175,7 +175,7 @@ export function InstallButton() {
         aria-labelledby="install-ios-title"
         aria-describedby="install-ios-body"
         onClose={() => setIosOpen(false)}
-        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40 print:hidden"
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40 print:hidden"
       >
         <h2 id="install-ios-title" className="text-lg font-bold">
           {t("button")}

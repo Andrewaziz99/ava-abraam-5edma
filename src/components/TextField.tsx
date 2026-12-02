@@ -36,16 +36,16 @@ export function TextField({ label, error, hint, id, className, ...props }: TextF
         {...props}
       />
       {hint && (
-        <p id={hintId} className="text-sm text-muted-foreground">
+        <p id={hintId} className="text-sm break-words text-muted-foreground">
           {hint}
         </p>
       )}
       {error && (
-        <p id={errorId} className="flex items-center gap-1 text-sm text-danger">
+        <p id={errorId} role="alert" className="flex items-start gap-1 text-sm text-danger">
           <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
-            className="size-4 shrink-0"
+            className="mt-1 size-4 shrink-0"
             fill="none"
             stroke="currentColor"
             strokeWidth="2"

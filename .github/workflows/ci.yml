@@ -50,5 +50,10 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Dependency audit
-        run: npm audit --audit-level=high
+      # Production dependencies (what ships): fail on high or critical.
+      - name: Dependency audit (production, high)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Dev dependencies (firebase-tools etc. never ship): fail on critical only.
+      - name: Dependency audit (all, critical)
+        run: npm audit --audit-level=critical

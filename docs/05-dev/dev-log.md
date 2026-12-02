@@ -716,3 +716,84 @@ Fixed at `end-4` (RTL-aware) with `bottom-[calc(6rem+env(safe-area-inset-bottom)
 - After the Chromium prompt is cancelled the event is spent; the button returns only when the browser fires a new event.
 - iOS Chrome/Firefox (WebKit) also get the Safari instructions; the Share menu wording is the same on current iOS.
 - The component has no automated test (pure logic is tested).
+
+## TASK-013 · Vercel deploy readiness: code and docs part (2026-12-03)
+
+Implements the repo side of TASK-013 (NFR-001, NFR-004). No shell: nothing was run (no lint, typecheck, test, build, audit). No cloud resources created, nothing deployed. No git branch. The manual console steps are in `docs/07-release/deploy-checklist.md` and are NOT done.
+
+### What changed
+- `next.config.ts`: headers for `/:path*`: CSP, HSTS (2 years, includeSubDomains, preload), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Frame-Options: DENY` (per architecture §7). `poweredByHeader: false` kept. The `/sw.js` rule is kept (keys do not overlap with the global rule, so both apply). Each choice is commented in the file.
+- CSP: `default-src 'self'`; `script-src 'self' 'unsafe-inline'` (+ `'unsafe-eval'` only when `NODE_ENV=development`); `style-src 'self' 'unsafe-inline'`; `img-src 'self' data: blob:`; `font-src 'self' data:`; `connect-src 'self'` + `identitytoolkit`, `securetoken`, `firestore` `.googleapis.com` + `https://www.googleapis.com` (+ emulator hosts and `ws://localhost:*` in dev only); `frame-src 'none'`; `worker-src 'self'`; `manifest-src 'self'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'`.
+- Deviation from the brief: `frame-src 'none'` instead of allowing `*.firebaseapp.com`, because `src/lib/firebase.ts` uses `initializeAuth` with no popup/redirect resolver, so no auth iframe is loaded. If a popup or redirect sign-in is ever added, add `frame-src https://<project>.firebaseapp.com` and `https://apis.google.com` in `script-src`.
+- Deviation from architecture §7 text: `img-src` adds `blob:` and `font-src` adds `data:` (as requested), `connect-src` adds `www.googleapis.com`. Architecture §7 was not edited; update it if you want it to match.
+- `.github/workflows/ci.yml`: order is now lint, typecheck, unit tests, rules tests, build, audit. The single audit step was split in two.
+- `README.md`: "Deploy to Vercel" is now a numbered manual checklist. New `docs/07-release/deploy-checklist.md` (Andrew-only vs automated, smoke test, production approval gate, rollback).
+
+### npm audit options (firebase-tools devDependency)
+`firebase-tools` pulls a large tree and often has findings that never ship. Options: (a) `npm audit --audit-level=high` on everything (previous; can fail CI on dev-only issues), (b) `npm audit --omit=dev --audit-level=high` (production only; misses dev issues), (c) both, with a lower bar for dev. Applied (c): production at high, everything at critical. If the critical step fails on a dev-only advisory with no fix, upgrade `firebase-tools`, or as a last resort document and accept it here; do not drop the production step. Not run, so the current result is unknown.
+
+### Browser CSP verification (must be done on the Preview URL, and again on prod)
+The CSP can break Firebase calls and I could not test it. Steps, with DevTools open (Console and Network, "Preserve log" on):
+1. Open the preview URL with a hard reload. Expected: no console errors. A message like `Refused to connect to 'https://...' because it violates the following Content Security Policy directive: "connect-src ..."` means an endpoint is missing; the URL is in the message.
+2. Sign up a new account, log out, log in. Expected requests (all 200): `identitytoolkit.googleapis.com/v1/accounts:signUp` / `signInWithPassword` / `accounts:lookup`; `securetoken.googleapis.com/v1/token` after about an hour or on reload.
+3. Create a class, add a member, save attendance, open the dashboard. Expected: `firestore.googleapis.com/google.firestore.v1.Firestore/Write/channel` and `/Listen/channel` (or `documents:commit` / `batchGet`) requests, status 200, no CSP messages.
+4. Reload while logged in: session persists, no CSP messages.
+5. Expected harmless messages: none from CSP. Inline-script and inline-style violations must NOT appear (they would mean `'unsafe-inline'` is not applied).
+6. PWA: Application → Service Workers shows `sw.js` activated, Manifest loads, icons load (`img-src`, `manifest-src`, `worker-src`). Install button works.
+7. Print preview: no CSP messages.
+8. If Firestore falls back to long polling it still uses `firestore.googleapis.com`. If Auth calls something not listed (for example reCAPTCHA if reCAPTCHA Enterprise protection is enabled in the Firebase project: `www.google.com`, `www.gstatic.com`, `recaptchaenterprise.googleapis.com`), the console names it. Fallback for unknown Google API endpoints: replace the four hosts with `https://*.googleapis.com` (still scoped to Google APIs) and log it.
+9. On Vercel previews, the Vercel toolbar (`vercel.live`) may be blocked by the CSP; harmless, or disable the toolbar.
+10. Local check: `npm run build && npm start`, then `curl -I http://localhost:3000` and compare headers (HSTS is only honoured over https).
+
+### Checks done by reading (not by running)
+- `next.config.ts` re-read against the `NextConfig` type: `headers()` returns `{ source, headers: { key, value }[] }[]`, which matches. `NODE_ENV` is read at config load; `next dev` sets it to `development`.
+- Secrets grep (excluding node_modules, .next, docs): no `AIza`, no private keys, no real `apiKey:`. The only hits are `apiKey: "demo-api-key"` in `src/lib/firebase-config.ts` (emulator placeholder) and test fixtures. `.env`, `.env.local` exist in the working folder but contain empty values only (names checked, values not read); `.gitignore` ignores `.env*` except `.env.example`. There is no git repo in this folder, so tracked state could not be confirmed. `.env.example` needed no change.
+
+### Known limitations and follow-ups
+- Not executed: lint, typecheck, build, CI. Please run `npm run build` first.
+- Still manual (Andrew): everything in `deploy-checklist.md` section B, the smoke test, and the production approval.
+- TASK-012 was running in parallel; the checklist's smoke test assumes its polish is merged.
+- `'unsafe-inline'` scripts stay as an accepted risk (architecture §7). A nonce-based CSP via middleware would remove it; candidate for a later hardening task.
+- Offline-first (v0.2) must re-check the CSP if it adds new origins (it should not).
+
+## TASK-012 · RTL / mobile / a11y polish (2026-12-03)
+
+Review and fix pass by reading all of `src/app` and `src/components` against design-spec §5 to §7. No shell: lint, typecheck, tests and build were NOT run, and nothing was viewed in a browser or on a device. No git branch. `next.config.ts` and `README.md` untouched. The stub under `src/app/(app)/classes/[classId]` was ignored. No message keys were added or changed (ar/en parity unchanged).
+
+### Checked, no change needed
+- Logical CSS: grep for `ml-|mr-|pl-|pr-|left-|right-|text-left|text-right|rounded-l|rounded-r|border-l|border-r` and `margin-/padding-(left|right)` found nothing (only `inset-x-0`, which is symmetric). Chevrons (PageHeader back, class list row) and the logout icon already have `rtl:-scale-x-100`. The install button uses `end-4`, `rounded-s-full`, `rounded-e-full`.
+- `<html lang dir>` comes from the locale cookie. One h1 per screen (PageHeader or the AuthForm title); dialogs use h2. The dashboard print header uses `<p>`, not a second h1.
+- Hard-coded text: grep for JSX text, `aria-label`, `placeholder`, `title`, `alt` attributes found no literals outside `t()`. Only decorative glyphs remain (aria-hidden): the check mark, circle, caret, cross and warning sign.
+- Dialogs are native `<dialog>` with `showModal()`: focus is trapped and restored by the browser, Esc closes (through `onCancel`). Icon-only buttons (logout at 360 px, row rename/delete, toast close, install dismiss) have `aria-label`. Attendance chips are real checkboxes (sr-only input, focus ring through `has-[:focus-visible]`). The category multi-select is `<details>`/`<summary>` plus checkboxes: Enter/Space/Tab work natively. The install button is a real `<button>`.
+- Contrast from the tokens: primary on white 7.9:1 (indigo-700), muted-foreground (#475569) on white 7.6:1 and on #f8fafc 7.2:1, danger #b91c1c on white 6.5:1 and on danger-soft ~6:1, success #15803d with white text 5.0:1, input border #64748b on white 4.8:1 (3:1 needed for UI). All AA. Computed by hand from the hex values, not with a tool.
+- Present/absent is never colour alone: chips show a check or circle glyph and are checkboxes (state announced); the dashboard shows numbers in labelled columns.
+- lint hazard `react-hooks/set-state-in-effect`: every effect only sets state inside promise callbacks, event listeners or `onAuthStateChanged` callbacks (classes, hub, members, categories, attendance, dashboard, auth-context, install). The install env/dismissed values use `useSyncExternalStore`. No synchronous setState in an effect body was found.
+
+### Fixed
+- Long names: PageHeader h1, class list rows, member and category rows, dashboard class-name line, ConfirmDialog title/body, EmptyState and Alert text now wrap with `break-words` (and `min-w-0` where they are flex children) instead of truncating, so the full name is readable on a touch screen (a `title` tooltip is not available there). Rows grow (`min-h-14 py-2`) instead of fixed `h-14`. All name cells keep `dir="auto"`.
+- Attendance chips: `max-w-full` so a long category name wraps inside the chip instead of widening the page.
+- Date inputs (attendance, dashboard): `min-w-0` so iOS Safari's intrinsic date-input width cannot overflow the 2-column grid at 360 px.
+- Members and categories inline rename: at 360 px the input shared one row with Save and Cancel and was about 110 px wide. It now stacks (input, then the two buttons) below `sm` and stays one row from `sm` up.
+- Add-form button offset corrected from `mt-7` (28 px) to `mt-[1.875rem]` (the label line is 26 px plus a 4 px gap).
+- Class hub links: `min-h-12 py-2` instead of fixed `h-12`, so a longer label wrapping to two lines in the 2-column grid does not overflow.
+- Dashboard table: the scroll container is now `role="region"` with an accessible name and `tabIndex=0` with a focus ring, so keyboard users can scroll it (the one allowed horizontal scroll).
+- TextField error text now has `role="alert"` (plus the existing `aria-describedby`), so a submit-time error is announced even though focus does not move. The icon aligns to the first line.
+- Dialogs (confirm, create class, iOS install steps): `max-h-[calc(100dvh-2rem)] overflow-y-auto` so they stay usable in landscape and at large text sizes.
+
+### Found, not fixed (and why)
+1. Dashboard table name column still truncates with a `title` (it must stay one row per member in a scroll container, and wrapping would break the print layout). Full names are visible in the print report and on the attendance and members screens.
+2. `CategoryMultiSelect` does not close on Esc or on outside click (native `<details>`). Not required by the spec; a custom popover is a larger change.
+3. `CategoryMultiSelect` when `disabled`: only `pointer-events-none`, the summary can still be opened by keyboard (options inside are disabled). The dashboard never passes `disabled`, so no user impact today.
+4. No "skip to content" link. Not in design-spec §7; the header has three controls, so the cost is small. Candidate for a later task.
+5. `manifest.ts` is static (`lang: "ar"`, `dir: "rtl"`, name "5edma" in both). A per-locale manifest would need a route handler reading the cookie; defer.
+6. The percent cell shows "–" for no data; screen readers may skip it. Could use an sr-only "no data" key (needs a new ar/en message); defer.
+7. Inputs with `dir="ltr"` (email, password) keep text at the left in RTL, as design-spec asks; the hint and error text below follow the page direction.
+8. Rename/delete `aria-label`s embed the user name without a bidi isolate; a mixed-script name can be read in an odd order by some screen readers. Low impact.
+9. Arabic and Eastern digit rendering of native `type="date"` depends on the browser/OS locale and cannot be controlled from CSS.
+
+### Needs a real-device check (not done)
+- 360 px width in ar and en: no horizontal scroll anywhere except the dashboard table; the two-line wrapping of the hub links, long names (Arabic only, English only, mixed, one 60-character word without spaces) in the classes list, members, categories, attendance chips, header and delete dialog.
+- Samsung Internet, Safari iOS (date inputs, `<dialog>`, `100dvh`, safe-area padding under the sticky Save bar and install button), Firefox and Edge: `has-[:focus-visible]` on chips, `<details>` marker hidden, sticky Save bar vs install button overlap.
+- Keyboard-only run: Tab through each screen, open and Esc-close each dialog and check focus returns to the trigger; toggle chips with Space; operate the category multi-select and the install button; scroll the dashboard table with arrow keys.
+- Screen reader smoke (TalkBack, VoiceOver): error announcements, chip names, dialog titles.
+- Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. A `//` comment sits inside a JSX ternary branch in the dashboard page (valid JS, but verify the build).

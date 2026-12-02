@@ -95,9 +95,9 @@ export default function ClassesPage() {
             <li key={c.id} className="border-b border-border last:border-b-0">
               <Link
                 href={classHref(c.id)}
-                className={cn("flex h-14 items-center gap-2 px-4 text-base hover:bg-background", focusRing)}
+                className={cn("flex min-h-14 items-center gap-2 px-4 py-2 text-base hover:bg-background", focusRing)}
               >
-                <span dir="auto" title={c.name} className="min-w-0 flex-1 truncate">
+                <span dir="auto" className="min-w-0 flex-1 break-words">
                   {c.name}
                 </span>
                 {/* Points to the end side: right in LTR, mirrored to the left in RTL. */}

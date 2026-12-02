@@ -268,8 +268,8 @@ function CategoriesView({ classId }: { classId: string }) {
           error={fieldErrorText(addError)}
           hint={addLength >= CATEGORY_NAME_COUNTER_FROM ? `${addLength}/${CATEGORY_NAME_MAX}` : undefined}
         />
-        {/* mt-7 aligns the button with the input under the label (label line is 28 px). */}
-        <Button type="submit" loading={adding} className="mt-7">
+        {/* mt-[1.875rem] aligns the button with the input under the label (26 px line + 4 px gap). */}
+        <Button type="submit" loading={adding} className="mt-[1.875rem]">
           {t("common.add")}
         </Button>
       </form>
@@ -284,9 +284,9 @@ function CategoriesView({ classId }: { classId: string }) {
           {sorted.map((c) => (
             <li key={c.id} className="border-b border-border last:border-b-0">
               {editingId === c.id ? (
-                <div className="flex items-start gap-2 p-2">
+                <div className="flex flex-col gap-2 p-2 sm:flex-row sm:items-start">
                   <TextField
-                    className="min-w-0 flex-1"
+                    className="min-w-0 sm:flex-1"
                     label={<span className="sr-only">{t("categories.rename.title")}</span>}
                     name="renameCategory"
                     dir="auto"
@@ -306,16 +306,18 @@ function CategoriesView({ classId }: { classId: string }) {
                     error={fieldErrorText(editError)}
                     disabled={renaming}
                   />
-                  <Button loading={renaming} onClick={() => void saveEdit(c)}>
-                    {t("common.save")}
-                  </Button>
-                  <Button variant="outline" disabled={renaming} onClick={cancelEdit}>
-                    {t("common.cancel")}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button loading={renaming} onClick={() => void saveEdit(c)}>
+                      {t("common.save")}
+                    </Button>
+                    <Button variant="outline" disabled={renaming} onClick={cancelEdit}>
+                      {t("common.cancel")}
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div className="flex min-h-14 items-center gap-1 ps-4 pe-2">
-                  <span dir="auto" title={c.name} className="min-w-0 flex-1 truncate text-base">
+                  <span dir="auto" className="min-w-0 flex-1 py-2 text-base break-words">
                     {c.name}
                   </span>
                   <Button

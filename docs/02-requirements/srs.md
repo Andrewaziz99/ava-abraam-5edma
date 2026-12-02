@@ -221,12 +221,12 @@ SCR / TASK / TC columns are filled by design, architecture and QA.
 |-----|----|-----|------|----|
 | REQ-001 | US-001 | SCR-001 | | TC-001, TC-003, TC-005 |
 | REQ-002 | US-002 | SCR-001 | | TC-006, TC-009 |
-| REQ-003 | US-003 | Header (SCR-002…005) | | TC-010 |
-| REQ-004 | US-002 | SCR-001 (redirect) | | TC-008 |
+| REQ-003 | US-003 | Header (SCR-002…005) | | TC-010 (v0.2: TC-105, TC-106, TC-107) |
+| REQ-004 | US-002 | SCR-001 (redirect) | | TC-008 (v0.2: TC-113) |
 | REQ-005 | US-001, US-002 | SCR-001 | | TC-002, TC-003, TC-004, TC-007, TC-056 |
-| REQ-006 | US-004 | SCR-002 | | TC-011, TC-012, TC-013 |
-| REQ-007 | US-005 | SCR-002 | | TC-014, TC-015 |
-| REQ-008 | US-005 | SCR-003 (not-found state) | | TC-016, TC-017, TC-018, TC-063 |
+| REQ-006 | US-004 | SCR-002 | | TC-011, TC-012, TC-013, TC-090 |
+| REQ-007 | US-005 | SCR-002 | | TC-014, TC-015, TC-090 |
+| REQ-008 | US-005 | SCR-003 (not-found state) | | TC-016, TC-017, TC-018, TC-063, TC-091, TC-092 |
 | REQ-009 | US-006 | SCR-003 | | TC-019, TC-020, TC-021, TC-022 |
 | REQ-010 | US-006 | SCR-003 | | TC-019 |
 | REQ-011 | US-007 | SCR-003 | | TC-023 |
@@ -234,37 +234,37 @@ SCR / TASK / TC columns are filled by design, architecture and QA.
 | REQ-013 | US-008 | SCR-003 | | TC-026, TC-027, TC-028 |
 | REQ-014 | US-009 | SCR-003 | | TC-029 |
 | REQ-015 | US-009 | SCR-003 | | TC-030 |
-| REQ-016 | US-010 | SCR-004 | | TC-031, TC-032, TC-033, TC-038 (CR-005: rewrite, no category selector) |
-| REQ-017 | US-010, US-011 | SCR-004 | | TC-032 (CR-005: rewrite, per-category checkboxes) |
-| REQ-018 | US-010 | SCR-004 | | TC-031, TC-039, TC-040 (CR-005: rewrite, new write rule + Save disabled) |
-| REQ-019 | US-011 | SCR-004 | | TC-036, TC-037 (CR-005: rewrite, prefill from all categories) |
-| REQ-020 | US-010 | SCR-004 | | TC-031, TC-035, TC-056 (CR-005: update) |
-| REQ-032 | US-010, US-011 | SCR-004 | | CR-005: new TCs needed (CR-002 overwrite-notice TCs obsolete) |
+| REQ-016 | US-010 | SCR-004 | | TC-031, TC-032, TC-033, TC-038, TC-068 (rewritten for CR-005) |
+| REQ-017 | US-010, US-011 | SCR-004 | | TC-031, TC-032, TC-068, TC-070, TC-074 (rewritten for CR-005) |
+| REQ-018 | US-010 | SCR-004 | | TC-031, TC-039, TC-040, TC-069, TC-071, TC-072, TC-073, TC-075 (rewritten for CR-005) |
+| REQ-019 | US-011 | SCR-004 | | TC-036, TC-037, TC-070 (rewritten for CR-005) |
+| REQ-020 | US-010 | SCR-004 | | TC-031, TC-035, TC-056, TC-073 (v0.2: TC-096; TC-035 and TC-056 superseded in v0.2) |
+| REQ-032 | US-010, US-011 | SCR-004 | | TC-034, TC-038, TC-068 (CR-002 overwrite-notice TCs removed) |
 | REQ-021 | US-010 | SCR-004 | | TC-034 |
 | REQ-022 | US-012 | SCR-005 | | TC-041, TC-045 |
-| REQ-023 | US-012 | SCR-005 | | TC-041 (CR-001: new TCs needed) |
-| REQ-024 | US-012 | SCR-005 | | TC-042, TC-043, TC-044, TC-047 (CR-001: new TCs needed) |
-| REQ-025 | US-012 | SCR-005 | | TC-042 (CR-001: new TCs needed) |
+| REQ-023 | US-012 | SCR-005 | | TC-041, TC-064, TC-065, TC-066 |
+| REQ-024 | US-012 | SCR-005 | | TC-042, TC-043, TC-044, TC-047, TC-064, TC-065 |
+| REQ-025 | US-012 | SCR-005 | | TC-042, TC-064, TC-066 |
 | REQ-026 | US-012 | SCR-005 | | TC-046 |
 | REQ-027 | US-013 | SCR-005 | | TC-048 |
-| REQ-028 | US-013 | SCR-006 | | TC-048, TC-049, TC-050 (CR-001: new TC needed) |
+| REQ-028 | US-013 | SCR-006 | | TC-048, TC-049, TC-050, TC-067 |
 | REQ-029 | US-014 | All (header) | | TC-051 |
 | REQ-030 | US-014 | All (header) | | TC-052 |
 | REQ-031 | US-014 | All, SCR-006 | | TC-053 |
-| REQ-033 | US-015 | | | CR-003: new TCs needed |
-| REQ-034 | US-015 | | | CR-003: new TCs needed |
-| REQ-035 | US-015 | | | CR-003: new TCs needed (changed by CR-004) |
-| REQ-045 | US-018 | | | CR-006: new TCs needed |
-| REQ-046 | US-018 | | | CR-006: new TCs needed |
-| REQ-036 | US-016 | | | CR-004: new TCs needed |
-| REQ-037 | US-016, US-017 | | | CR-004: new TCs needed |
-| REQ-038 | US-016, US-017 | | | CR-004: new TCs needed |
-| REQ-039 | US-017 | | | CR-004: new TCs needed |
-| REQ-040 | US-016 | | | CR-004: new TCs needed |
-| REQ-041 | US-017 | | | CR-004: new TCs needed |
-| REQ-042 | US-017 | | | CR-004: new TCs needed |
-| REQ-043 | US-017 | | | CR-004: new TCs needed |
-| REQ-044 | US-016 | | | CR-004: new TCs needed |
+| REQ-033 | US-015 | | | TC-076, TC-083 |
+| REQ-034 | US-015 | | | TC-079, TC-080, TC-083 (v0.2: TC-102) |
+| REQ-035 | US-015 | | | TC-077, TC-078, TC-081, TC-082 (v0.2: TC-107) |
+| REQ-045 | US-018 | | | TC-084, TC-086, TC-087, TC-088, TC-089 |
+| REQ-046 | US-018 | | | TC-085 |
+| REQ-036 | US-016 | | | v0.2 only: TC-094, TC-095, TC-103 |
+| REQ-037 | US-016, US-017 | | | v0.2 only: TC-096, TC-098, TC-099 |
+| REQ-038 | US-016, US-017 | | | v0.2 only: TC-096, TC-097, TC-100 |
+| REQ-039 | US-017 | | | v0.2 only: TC-104 |
+| REQ-040 | US-016 | | | v0.2 only: TC-094, TC-102 |
+| REQ-041 | US-017 | | | v0.2 only: TC-105, TC-106, TC-107 |
+| REQ-042 | US-017 | | | v0.2 only: TC-108 |
+| REQ-043 | US-017 | | | v0.2 only: TC-109, TC-110 |
+| REQ-044 | US-016 | | | v0.2 only: TC-101 (NFR-008: TC-111, TC-112) |
 
 CR-005 changes REQ-016…020, REQ-032, BR-04 (US-010, US-011) and supersedes CR-002; it also affects the TASK(s) and TCs for the attendance screen (architect and QA to update).
 

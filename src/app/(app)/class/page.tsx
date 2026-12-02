@@ -20,7 +20,7 @@ type State =
   | { status: "ready"; name: string };
 
 const linkBase = cn(
-  "inline-flex h-12 items-center justify-center rounded-lg px-4 text-center text-base font-semibold transition-colors",
+  "inline-flex min-h-12 items-center justify-center rounded-lg px-4 py-2 text-center text-base font-semibold transition-colors",
   focusRing,
 );
 const linkPrimary = cn(linkBase, "bg-primary text-primary-foreground hover:bg-primary-hover");
