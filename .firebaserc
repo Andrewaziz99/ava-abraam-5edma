@@ -2,6 +2,6 @@
   "projects": {
     "default": "demo-5edma",
     "dev": "REPLACE_WITH_DEV_PROJECT_ID",
-    "prod": "REPLACE_WITH_PROD_PROJECT_ID"
+    "prod": "ava-abraam-5edma"
   }
 }
