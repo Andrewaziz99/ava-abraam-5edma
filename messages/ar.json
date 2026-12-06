@@ -157,7 +157,11 @@
     },
     "empty": "لا يوجد حضور مسجَّل في هذه الفترة وهذه الفئة.",
     "export": "تصدير PDF",
-    "exportDisabled": "لا توجد بيانات للتصدير"
+    "exportDisabled": "لا توجد بيانات للتصدير",
+    "exportPreparing": "جارٍ تجهيز ملف PDF…",
+    "exportError": "تعذّر إنشاء ملف PDF. حاول مرة أخرى.",
+    "exportReady": "ملف PDF جاهز.",
+    "exportSave": "حفظ الملف"
   },
   "print": {
     "title": "خدمة — تقرير الحضور",

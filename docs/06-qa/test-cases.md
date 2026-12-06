@@ -2,7 +2,7 @@
 
 Version 2.0 · 2026-12-03 · Traced to user-stories (US-001…018) / SRS v1.6. Plan: `test-plan.md`.
 Changes in v2.0: CR-001 (dashboard multi-category), CR-005 (attendance grid, supersedes CR-002), CR-003 (PWA), CR-006 (install button), TASK-019 (class URLs). TC-031…040, TC-016, TC-041/042, TC-048, TC-056 rewritten in place. New TCs: TC-064…093 (v0.1). TC-094…113 are **v0.2 only (CR-004), not in the v0.1 release gate**. A v0.1 TC that CR-004 will change is tagged "Superseded in v0.2 by TC-xxx": it stays valid and in the gate for v0.1.
-Nothing has been run yet (the dev-log says no lint, typecheck, test or build was run for CR-001…006 or TASK-019): every TC is **Not run**.
+**Run status (2026-12-07):** the v0.1 set (TC-001…093) was assessed by QA without a shell: 68 Pass, 3 Fail, 22 Blocked. The per-TC status and evidence are in the "Status register v0.1" at the end of this file and in `test-report-v0.1.md`; bugs are in `bugs.md`. TC-094…113 (v0.2) stay **Not run**.
 Priority: **P1** = release blocker, **P2** = must pass or have a filed bug, **P3** = nice to have. Mode: **A** = automated (Vitest / rules / Playwright), **M** = manual.
 Accounts: **S1** and **S2** (see the plan, §3). Unless a TC says otherwise, run it in ar RTL. For P1 UI cases, repeat once in en LTR at 360 px.
 
@@ -184,4 +184,27 @@ Run only when the v0.2 build exists. Assumptions in CR-004 are still pending And
 - **v0.1 (TC-001…093):** 93 TCs. P1: 63 · P2: 24 · P3: 6. Automated (A or A + M): 38, manual: 55. This set is the release gate: all P1 (see `test-plan.md` §5a).
 - **New in this update:** 30 (TC-064…093). Rewritten in place: TC-016, 031, 032, 035, 036, 037, 038, 040, 041, 042, 048, 056 (and TC-008 URLs).
 - **v0.2 only (TC-094…113):** 20 TCs. P1: 11 · P2: 9. Automated: 12, manual: 8. Superseded v0.1 cases: TC-008 (by 113), TC-010 (by 105…107), TC-035 (by 096), TC-056 (by 098/099), plus the "offline page only" and "cache only" assumptions in TC-079/080 (shell offline by 094/102).
-- All statuses: **Not run**. TC IDs are back-filled into the TC column of `srs.md` §8.
+- TC IDs are back-filled into the TC column of `srs.md` §8. v0.2 TCs (TC-094…113): **Not run**.
+
+## Status register v0.1 (2026-12-07)
+
+Codes: **PA** pass, automated test named in the report (suites not run by QA; pass per Andrew's runs: 178 unit, 94 rules) · **PM** pass per Andrew's manual run · **PS** pass by static review (code traced, file:line in the report) · **F** fail (bug) · **B** blocked, needs a device/browser/shell (steps in `test-report-v0.1.md` §5). Evidence per TC: `test-report-v0.1.md` §4.
+
+| Group | TC → status |
+|-------|-------------|
+| Account | 001 PS · 002 PA · 003 PA · 004 PA · 005 PS · 006 PS · 007 PA · 008 PS · 009 PS · 010 PS |
+| Classes | 011 PS · 012 PA · 013 PA · 014 PA · 015 PS · 016 PM · 017 PA · 018 PA |
+| Members | 019 PA · 020 PS · 021 PA · 022 PS · 023 PS · 024 PS · 025 PS |
+| Categories | 026 PS · 027 PA · 028 PA · 029 PS · 030 PS |
+| Attendance | 031 PA · 032 PA · 033 B · 034 PS · 035 PS · 036 PA · 037 PA · **038 F (BUG-001)** · 039 PS · 040 B |
+| Dashboard / PDF | 041 PA · 042 PA · 043 PA · 044 PA · 045 PS · 046 PS · 047 B · 048 PM · 049 B · 050 B |
+| Language | 051 PS · 052 PS · 053 PS |
+| Cross-cutting | 054 B · 055 B · **056 F (BUG-002)** · 057 PS · 058 B · 059 B |
+| Release / security | 060 PS · 061 B · 062 B · 063 PM |
+| CR-001 | 064 PA · 065 PA · 066 PS · 067 B |
+| CR-005 | 068 B · 069 PA · 070 PA · 071 PA · 072 PA · 073 PS · 074 B · 075 PS |
+| CR-003 | 076 B · 077 PM · 078 B · 079 B · 080 PS · 081 PS · 082 B · 083 PA |
+| CR-006 | 084 B · **085 F (BUG-011)** · 086 B · 087 PA · 088 B · 089 B |
+| TASK-019 | 090 PS · 091 PS · 092 PS · 093 PA |
+
+Totals: PA 30 · PM 4 · PS 34 · F 3 · B 22 (= 93). P1 (63): 50 pass, 1 fail, 12 blocked. P2 (24): 13 pass, 2 fail, 9 blocked. P3 (6): 5 pass, 1 blocked.

@@ -9,11 +9,15 @@ import { CategoryMultiSelect } from "@/components/CategoryMultiSelect";
 import { ClassIdGate } from "@/components/ClassIdGate";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
+import { useToast } from "@/components/Toast";
+import { resolveLocale, localeDir } from "@/i18n/config";
 import { isIsoDate } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
 import { classHref } from "@/lib/class-url";
-import { aggregate } from "@/lib/dashboard";
+import { aggregate, type DashboardResult } from "@/lib/dashboard";
+import { isIos, isStandalone } from "@/lib/install";
+import { chooseExportStrategy, pdfFileName, type DeliveryResult, type PdfReport } from "@/lib/pdf-export";
 import {
   defaultRange,
   effectiveSelection,
@@ -50,6 +54,25 @@ const fieldClass = cn(
   focusRing,
 );
 
+/** A generated PDF waiting for a fresh tap (Safari only allows share() right after a tap). */
+type PendingPdf = {
+  key: string;
+  file: File;
+  deliver: (file: File, opts: { fromGesture: boolean }) => Promise<DeliveryResult>;
+};
+
+/** Browser-only; call from event handlers, never during render. */
+function readExportEnv(): { ios: boolean; standalone: boolean } {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return {
+    ios: isIos({ userAgent: nav.userAgent, platform: nav.platform, maxTouchPoints: nav.maxTouchPoints }),
+    standalone: isStandalone({
+      displayModeStandalone: window.matchMedia("(display-mode: standalone)").matches,
+      navigatorStandalone: nav.standalone,
+    }),
+  };
+}
+
 /** Dashboard (SCR-005, US-012) at /class/dashboard?c=<id>. */
 export default function DashboardPage() {
   return <ClassIdGate>{(classId) => <DashboardView classId={classId} />}</ClassIdGate>;
@@ -61,6 +84,11 @@ function DashboardView({ classId }: { classId: string }) {
   const locale = useLocale();
   const auth = useAuth();
   const uid = auth.status === "signed-in" ? auth.user.uid : null;
+  const toast = useToast();
+
+  // BUG-013: client-side PDF (iOS / installed app). `exporting` drives the busy button.
+  const [exporting, setExporting] = useState(false);
+  const [pending, setPending] = useState<PendingPdf | null>(null);
 
   const [base, setBase] = useState<BaseState>({ status: "loading" });
   const [baseAttempt, setBaseAttempt] = useState(0);
@@ -163,11 +191,14 @@ function DashboardView({ classId }: { classId: string }) {
   const summaryLabel =
     selection.length === 0 ? t("dash.allCategories") : t("dash.categoriesSelected", { n: formatNumber(selection.length) });
 
+  // The saved PDF only stays offered while the filter it was made for is still on screen.
+  const exportKey = `${queryKey}|${selection.join(",")}`;
+  const pendingNow = pending?.key === exportKey ? pending : null;
+
   /** SCR-005: the document title becomes the PDF file name, then the browser's print dialog opens. */
-  function onExport() {
-    if (!canExport || base.status !== "ready") return;
+  function printReport(className: string) {
     const previousTitle = document.title;
-    const safeClass = base.className.replace(/[\\/:*?"<>|]+/g, "-").trim();
+    const safeClass = className.replace(/[\\/:*?"<>|]+/g, "-").trim();
     document.title = `5edma-${safeClass}-${from}-${to}`;
     const restore = () => {
       document.title = previousTitle;
@@ -175,6 +206,73 @@ function DashboardView({ classId }: { classId: string }) {
     };
     window.addEventListener("afterprint", restore);
     window.print();
+  }
+
+  /** Everything the off-screen PDF layout needs, translated and formatted (same texts as the print header). */
+  function buildReport(className: string, data: DashboardResult): PdfReport {
+    return {
+      dir: localeDir(resolveLocale(locale)),
+      lang: locale,
+      fileName: pdfFileName(className, from, to),
+      labels: {
+        title: t("print.title"),
+        classLabel: t("print.class"),
+        categoryLabel: t("print.category"),
+        periodLabel: t("print.period"),
+        printedOnLabel: t("print.printedOn"),
+        sessions: t("dash.sessions", { n: formatNumber(data.sessionCount) }),
+        colName: t("dash.col.name"),
+        colPresent: t("dash.col.present"),
+        colAbsent: t("dash.col.absent"),
+        colPct: t("dash.col.pct"),
+      },
+      className,
+      categories: categoryLabel,
+      period: `${formatDate(from)} – ${formatDate(to)}`,
+      printedOn: formatDate(today),
+      rows: data.rows.map((r) => ({
+        name: r.name,
+        present: formatNumber(r.present),
+        absent: formatNumber(r.absent),
+        pct: r.pct === null ? "–" : `${formatNumber(r.pct)}%`,
+      })),
+    };
+  }
+
+  /**
+   * Desktop and Android: the print dialog (real text PDF). iOS/iPadOS and installed apps: window.print() is
+   * unreliable there, so a PDF file is built in the browser and handed to the share sheet / downloaded.
+   */
+  async function onExport() {
+    if (!canExport || exporting || base.status !== "ready" || !aggregated) return;
+    if (chooseExportStrategy(readExportEnv()) === "print") {
+      printReport(base.className);
+      return;
+    }
+    setExporting(true);
+    setPending(null);
+    try {
+      // Loaded on demand: html2canvas and jspdf are not part of the initial bundle.
+      const client = await import("@/lib/pdf-export-client");
+      const file = await client.buildReportPdf(buildReport(base.className, aggregated));
+      const result = await client.deliverPdf(file, { fromGesture: false });
+      if (result === "needs-gesture") setPending({ key: exportKey, file, deliver: client.deliverPdf });
+    } catch {
+      toast.error(t("dash.exportError"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  /** Second tap after "needs-gesture": share() is allowed again because it runs straight from this click. */
+  async function onSavePending() {
+    if (!pendingNow) return;
+    try {
+      const result = await pendingNow.deliver(pendingNow.file, { fromGesture: true });
+      if (result !== "cancelled") setPending(null);
+    } catch {
+      toast.error(t("dash.exportError"));
+    }
   }
 
   function retryBase() {
@@ -258,14 +356,24 @@ function DashboardView({ classId }: { classId: string }) {
           title={t("dash.title")}
           back={{ href: backHref, label: t("class.back") }}
           actions={
-            <Button variant="outline" disabled={!canExport} onClick={onExport}>
-              {t("dash.export")}
+            <Button variant="outline" disabled={!canExport} loading={exporting} onClick={onExport}>
+              {exporting ? t("dash.exportPreparing") : t("dash.export")}
             </Button>
           }
         />
         <p dir="auto" className="-mt-2 text-base break-words text-muted-foreground">
           {base.className}
         </p>
+        {/* Announces the busy / ready state to screen readers (the button text changes too). */}
+        <p role="status" className="sr-only">
+          {exporting ? t("dash.exportPreparing") : pendingNow ? t("dash.exportReady") : ""}
+        </p>
+        {pendingNow && (
+          <div className="-mt-2 flex flex-wrap items-center gap-3">
+            <p className="text-sm font-semibold">{t("dash.exportReady")}</p>
+            <Button onClick={onSavePending}>{t("dash.exportSave")}</Button>
+          </div>
+        )}
         {aggregated && aggregated.sessionCount === 0 && !loading && (
           <p className="-mt-2 text-sm text-muted-foreground">{t("dash.exportDisabled")}</p>
         )}

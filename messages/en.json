@@ -157,7 +157,11 @@
     },
     "empty": "No attendance saved for this period and category.",
     "export": "Export PDF",
-    "exportDisabled": "Nothing to export"
+    "exportDisabled": "Nothing to export",
+    "exportPreparing": "Preparing the PDF…",
+    "exportError": "Could not create the PDF. Please try again.",
+    "exportReady": "The PDF is ready.",
+    "exportSave": "Save PDF"
   },
   "print": {
     "title": "5edma — Attendance report",

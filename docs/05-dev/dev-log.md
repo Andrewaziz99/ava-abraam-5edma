@@ -797,3 +797,50 @@ Review and fix pass by reading all of `src/app` and `src/components` against des
 - Keyboard-only run: Tab through each screen, open and Esc-close each dialog and check focus returns to the trigger; toggle chips with Space; operate the category multi-select and the install button; scroll the dashboard table with arrow keys.
 - Screen reader smoke (TalkBack, VoiceOver): error announcements, chip names, dialog titles.
 - Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. A `//` comment sits inside a JSX ternary branch in the dashboard page (valid JS, but verify the build).
+
+## BUG-013 · "Export PDF" does nothing useful on iPhone (2026-12-07)
+
+Defect against REQ-027 / US-013 (registered as BUG-013 in `docs/06-qa/bugs.md`; the requester called it BUG-012, which was already taken by the npm audit finding). No shell and no git: lint, typecheck, tests and build were NOT run, `npm install` was NOT run, and nothing was tried in a browser or on a device. The code was only re-read.
+
+### Cause
+`onExport` only did `window.print()`. On iOS that is a no-op in an installed PWA and an unclear print preview in Safari.
+
+### What changed
+- `src/lib/pdf-export.ts` (new, pure): `chooseExportStrategy({ios, standalone})` ("print" | "client-pdf"), `chooseDelivery({canShareFiles})` ("share" | "download"), `pdfFileName` (`5edma-<class>-<from>-<to>.pdf`, illegal/control/bidi characters replaced, class part capped at 60 characters), `chunkByHeight` (page split at row boundaries from measured row heights), `chooseCanvasScale` (max 2, max 12 M px per page canvas) and the `PdfReport` type.
+- `src/lib/pdf-export-client.ts` (new, browser only, loaded with `import()` on click, and it loads `html2canvas` and `jspdf` the same way): builds an off-screen A4 layout (794 x 1123 px, 15 mm padding, white, black, `dir`/`lang` from the locale, Cairo through `var(--font-cairo)`), measures every row with the real font, splits into pages, builds one page element per chunk (report header on page 1, table header on every page), rasterises each page (JPEG 0.92, canvas freed right after) and writes it into a jsPDF A4 page. Arabic is shaped by the browser; jsPDF's text API is not used. All text is set with `textContent` (names are never parsed as HTML). `deliverPdf` shares the file when `navigator.canShare({files})` is true, does nothing on `AbortError`, otherwise downloads through an anchor (or `window.open(blobUrl)` when the anchor has no `download` support). Object URLs are revoked after 60 s.
+- `src/app/(app)/class/dashboard/page.tsx`: `onExport` picks the strategy (iOS via `isIos`, or standalone via `isStandalone`) and keeps the old print path unchanged for the rest. The button shows `loading` (disabled, `aria-busy`, spinner, "Preparing the PDF…"), plus a `role="status"` live region and an error toast on failure.
+- Safari only allows `share()` right after a tap, and rendering takes seconds. If the share is refused with `NotAllowedError`, the file is kept and a "PDF is ready / Save PDF" button appears; its click calls `share()` directly (module already loaded, no `await` before it), and falls back to a download if that fails too. The saved file is only offered while the same filter is on screen.
+- `messages/en.json`, `messages/ar.json`: `dash.exportPreparing`, `dash.exportError`, `dash.exportReady`, `dash.exportSave`.
+- `package.json`: `html2canvas ^1.4.1` (last release; it is no longer actively maintained), `jspdf ^3.0.3` (both MIT). Not installed yet; the lockfile is not updated.
+- `tests/unit/pdf-export.test.ts` (new): strategy, delivery, file name, page chunking (60 rows, oversized row, bad heights), canvas scale.
+
+### CSP / service worker
+No change to `next.config.ts` expected, not verified in a browser:
+- No `eval`/`new Function` is needed by these libraries for this use (`script-src` has no `unsafe-eval` in production).
+- Download and `window.open` use `blob:` URLs; `img-src` is not involved (jsPDF reads the JPEG data URL itself, no `<img>` is loaded). The Blob goes to the OS PDF viewer or Files.
+- html2canvas renders in a hidden same-origin iframe it creates without a URL (`about:blank`). `frame-src 'none'` should not apply to that, but if the console shows a `frame-src` violation on the device, report it; the fix would be `frame-src 'self'` with a comment, and it needs Andrew's OK.
+- The libraries load as same-origin `/_next/static/` chunks, which the service worker already caches (cache-first). Offline and never loaded before = the chunk fails to load = the error toast.
+
+### Known limitations and risks
+- The PDF made on iOS/installed apps is a picture of the text (not selectable or searchable); desktop/Android print still gives text PDFs. File size is roughly 100-250 KB per page (estimate).
+- Table borders are horizontal rules only (so measured row heights add up exactly); the print CSS draws a full grid.
+- html2canvas 1.4.1 cannot parse modern CSS colour functions (`oklch`, `color-mix`) that Tailwind v4 uses in some utilities. The off-screen layout uses only inline hex colours, so it should be fine, but if the device throws "unsupported color function", swap the dependency for `html2canvas-pro` (drop-in) and change one import.
+- In an installed app the anchor-download fallback may leave the app (no browser back button). It only happens when file sharing is unavailable.
+- `jspdf` pulls in optional dependencies (`canvg`, `dompurify`, ...) that are not used here. Run the dependency audit (see below) before the next release.
+- Installed Android PWAs now also use the client PDF (standalone rule from the task), not `window.print()`.
+
+### How to test manually (needs a real device)
+1. `npm install`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm audit --omit=dev --audit-level=high` (compare with BUG-012; only new findings from html2canvas/jspdf matter here).
+2. iPhone Safari (browser tab): dashboard with sessions, tap "Export PDF". Expect the button to show "Preparing the PDF…", then the share sheet with "Save to Files"; the file opens in Files/Preview with the right text. If the "PDF is ready" row appears instead, tap "Save PDF" and the share sheet must open.
+3. iPhone installed PWA (Add to Home Screen): same as 2.
+4. Cancel the share sheet: no error toast, button back to normal.
+5. Android Chrome (browser tab): still opens the print dialog and the file name is `5edma-<class>-<from>-<to>`.
+6. Desktop Chrome: print dialog as before; with Chrome device emulation of iPhone the client PDF path can be tried (download or share).
+7. Arabic (RTL) and English (LTR): header text, column order (name first at the reading start), digits 0-9, dates DD/MM/YYYY.
+8. A class with 60 members over several pages: no row cut in half, table header on every page, report header on page 1 only; long names (wrapping, one long word), mixed Arabic/English names; one or several categories selected (category line wraps).
+9. Turn the network off after the page loaded and tap export: the libraries may not be cached yet, so the error toast "Could not create the PDF" is the expected result.
+10. Watch the console for CSP violations during export.
+
+### Follow-ups
+- If html2canvas misbehaves on iOS, evaluate `html2canvas-pro` (maintained) as the replacement.
+- Page numbers in the PDF footer (not asked for).
