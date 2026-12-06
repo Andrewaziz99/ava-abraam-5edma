@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { logOut } from "@/lib/auth";
 import { cn, focusRing } from "@/lib/cn";
@@ -13,7 +12,6 @@ import { LanguageSwitch } from "./LanguageSwitch";
 /** Sticky app header (design-spec "App header"): name at the start; language + Log out at the end. */
 export function AppHeader() {
   const t = useTranslations();
-  const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -21,8 +19,9 @@ export function AppHeader() {
     setBusy(true);
     try {
       await logOut();
-      // replace, not push: Back from Login must not return to an app page.
-      router.replace("/login");
+      // BUG-008: hard navigation (replace, so Back cannot return to an app page). A full page load drops the
+      // in-memory Firestore cache, so the next user on this tab never sees the previous user's data.
+      window.location.replace("/login");
     } catch {
       toast.error(t("err.unknown"));
       setBusy(false);
@@ -41,7 +40,8 @@ export function AppHeader() {
         {t("app.name")}
       </Link>
       <LanguageSwitch />
-      <Button variant="ghost" onClick={onLogout} loading={busy} aria-label={t("auth.logout")}>
+      {/* data-unsaved-guard: the attendance screen asks before discarding unsaved marks (BUG-001). */}
+      <Button variant="ghost" onClick={onLogout} loading={busy} aria-label={t("auth.logout")} data-unsaved-guard>
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"

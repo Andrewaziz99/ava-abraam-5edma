@@ -7,12 +7,14 @@ import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { CreateClassDialog } from "@/components/CreateClassDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { OfflineNotice } from "@/components/OfflineNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
 import { classHref } from "@/lib/class-url";
 import { listClasses, type ClassItem } from "@/lib/data/classes";
 import { sortByName } from "@/lib/names";
+import { useOnline } from "@/lib/use-online";
 
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; classes: ClassItem[] };
 
@@ -26,6 +28,7 @@ export default function ClassesPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
+  const online = useOnline();
 
   useEffect(() => {
     if (!uid) return;
@@ -54,11 +57,17 @@ export default function ClassesPage() {
   }
 
   const hasClasses = state.status === "ready" && sorted.length > 0;
-  const createButton = <Button onClick={() => setCreating(true)}>{t("classes.create")}</Button>;
+  // BUG-002 (temporary): creating needs a connection until the v0.2 offline work.
+  const createButton = (
+    <Button disabled={!online} onClick={() => setCreating(true)}>
+      {t("classes.create")}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("classes.title")} actions={hasClasses ? createButton : undefined} />
+      <OfflineNotice />
 
       {state.status === "loading" && (
         <div aria-busy="true">

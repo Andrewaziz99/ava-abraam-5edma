@@ -5,6 +5,28 @@ Format: Keep a Changelog. Versioning: SemVer. Status: draft; nothing in this fil
 ## [Unreleased]
 - Offline-first with automatic sync (CR-004, ADR-002, TASK-014 to TASK-024): planned for v0.2, to be developed on a branch.
 
+## [0.1.1] - pending verification and release date
+
+Bug-fix release (QA register `docs/06-qa/bugs.md`). Code written without a shell: lint, typecheck, tests and build are pending.
+
+### Fixed
+- BUG-001: leaving the attendance screen with unsaved marks (header or back link, Log out, browser Back, reload, tab close) now asks first (REQ-032).
+- BUG-011: the iOS install-instructions dialog closes on a backdrop tap, Esc and the Close button; focus returns to the Install button (REQ-046).
+- BUG-003: back links on the class sub-pages say "Back to class" and go to the class hub.
+- BUG-004: a timed-out attendance save no longer claims "Not saved": it says the save could not be confirmed, keeps the marks and refreshes the saved state when the connection returns.
+- BUG-005: typing a date by hand no longer fires while the year is partial; dates before 2020-01-01 are not accepted on the attendance and dashboard date fields.
+- BUG-006: CI also runs on pushes to `master`.
+- BUG-008: Log out does a full page load of `/login`, so no in-memory data of the previous user survives.
+- BUG-009: the selected date is also shown as DD/MM/YYYY with 0-9 under the date fields (attendance, dashboard From/To).
+- BUG-010: the service worker cache name is versioned per build (`/sw.js?v=<build id>`); old `5edma-*` caches are deleted on activate.
+
+### Changed
+- BUG-002 (partial, temporary): while the browser is offline, create class, add/rename/delete member and category are disabled with a "You're offline" message, and these writes fail with a connection error after 15 s instead of hanging. Replaced by the offline work in v0.2.
+
+### Open
+- BUG-007 (no App Check): needs Andrew's decision, see handover section 8.
+- BUG-012 (npm audit highs): commands documented in the dev-log; Andrew runs them.
+
 ## [0.1.0] - pending release date
 
 ### Added

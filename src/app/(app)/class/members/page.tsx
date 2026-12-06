@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { ClassIdGate } from "@/components/ClassIdGate";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
+import { OfflineNotice } from "@/components/OfflineNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { TextField } from "@/components/TextField";
 import { useToast } from "@/components/Toast";
@@ -26,6 +27,7 @@ import {
   validateName,
   type NameError,
 } from "@/lib/names";
+import { useOnline } from "@/lib/use-online";
 
 type State =
   | { status: "loading" }
@@ -70,6 +72,9 @@ function MembersView({ classId }: { classId: string }) {
   // Delete
   const [pendingDelete, setPendingDelete] = useState<MemberItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // BUG-002 (temporary, v0.1.1): write actions are disabled while offline; v0.2 offline sync replaces this.
+  const online = useOnline();
 
   useEffect(() => {
     if (!uid) return;
@@ -172,6 +177,11 @@ function MembersView({ classId }: { classId: string }) {
 
   async function confirmDelete() {
     if (!pendingDelete || !uid || deleting) return;
+    if (!online) {
+      toast.error(t("err.offline"));
+      setPendingDelete(null);
+      return;
+    }
     const member = pendingDelete;
     setDeleting(true);
     try {
@@ -188,7 +198,7 @@ function MembersView({ classId }: { classId: string }) {
   }
 
   const backHref = classHref(classId);
-  const header = <PageHeader title={t("tabs.members")} back={{ href: backHref, label: t("class.back") }} />;
+  const header = <PageHeader title={t("tabs.members")} back={{ href: backHref, label: t("class.backToClass") }} />;
 
   if (state.status === "loading") {
     return (
@@ -242,6 +252,7 @@ function MembersView({ classId }: { classId: string }) {
   return (
     <div className="flex flex-col gap-4">
       {header}
+      <OfflineNotice />
 
       <form onSubmit={onAdd} noValidate className="flex items-start gap-2">
         <TextField
@@ -257,7 +268,7 @@ function MembersView({ classId }: { classId: string }) {
           hint={addLength >= MEMBER_NAME_COUNTER_FROM ? `${addLength}/${MEMBER_NAME_MAX}` : undefined}
         />
         {/* mt-[1.875rem] aligns the button with the input under the label (26 px line + 4 px gap). */}
-        <Button type="submit" loading={adding} className="mt-[1.875rem]">
+        <Button type="submit" loading={adding} disabled={!online} className="mt-[1.875rem]">
           {t("common.add")}
         </Button>
       </form>
@@ -295,7 +306,7 @@ function MembersView({ classId }: { classId: string }) {
                     disabled={renaming}
                   />
                   <div className="flex gap-2">
-                    <Button loading={renaming} onClick={() => void saveEdit(m)}>
+                    <Button loading={renaming} disabled={!online} onClick={() => void saveEdit(m)}>
                       {t("common.save")}
                     </Button>
                     <Button variant="outline" disabled={renaming} onClick={cancelEdit}>
@@ -312,6 +323,7 @@ function MembersView({ classId }: { classId: string }) {
                     variant="ghost"
                     size="icon"
                     aria-label={t("common.rename.aria", { name: m.name })}
+                    disabled={!online}
                     onClick={() => startEdit(m)}
                   >
                     <PencilIcon />
@@ -320,6 +332,7 @@ function MembersView({ classId }: { classId: string }) {
                     variant="ghost"
                     size="icon"
                     aria-label={t("common.deleteItem.aria", { name: m.name })}
+                    disabled={!online}
                     onClick={() => setPendingDelete(m)}
                   >
                     <TrashIcon />

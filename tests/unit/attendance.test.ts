@@ -7,8 +7,10 @@ import {
   initialMarks,
   isDirty,
   isGridDirty,
+  isCompleteDate,
   isIsoDate,
   isSelectableDate,
+  MIN_DATE,
   parseStoredMarks,
   sessionId,
   sessionsToWrite,
@@ -123,6 +125,18 @@ describe("isIsoDate / isSelectableDate", () => {
     expect(isSelectableDate("2026-12-01", "2026-12-02")).toBe(true);
     expect(isSelectableDate("2026-12-03", "2026-12-02")).toBe(false);
     expect(isSelectableDate("", "2026-12-02")).toBe(false);
+  });
+
+  it("rejects the intermediate dates produced while typing a year (BUG-005)", () => {
+    for (const partial of ["0002-12-02", "0020-12-02", "0202-12-02", "2019-12-31"]) {
+      expect(isIsoDate(partial), partial).toBe(true);
+      expect(isCompleteDate(partial), partial).toBe(false);
+      expect(isSelectableDate(partial, "2026-12-02"), partial).toBe(false);
+    }
+    expect(isCompleteDate(MIN_DATE)).toBe(true);
+    expect(isCompleteDate("2026-12-02")).toBe(true);
+    expect(isCompleteDate("20255-12-02")).toBe(false);
+    expect(isCompleteDate("")).toBe(false);
   });
 });
 

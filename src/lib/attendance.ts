@@ -22,9 +22,21 @@ export function isIsoDate(value: string): boolean {
   return day <= daysInMonth;
 }
 
-/** A date we may save: valid and not after `today` (BR-07). Both are `YYYY-MM-DD`, so string order is date order. */
+/**
+ * Earliest date the date fields accept (BUG-005). A hand-typed year passes through 0002, 0020, 0202 on the way to
+ * 2026 in desktop Chrome/Edge; every one of those is a valid ISO date, so a lower bound is what separates a
+ * finished date from a half-typed one. Also set as the inputs' `min`.
+ */
+export const MIN_DATE = "2020-01-01";
+
+/** A finished, plausible date: a real `YYYY-MM-DD` on or after MIN_DATE (partial years like 0202 are rejected). */
+export function isCompleteDate(value: string): boolean {
+  return isIsoDate(value) && value >= MIN_DATE;
+}
+
+/** A date we may save: complete (see isCompleteDate) and not after `today` (BR-07). `YYYY-MM-DD` sorts as dates do. */
 export function isSelectableDate(value: string, today: string): boolean {
-  return isIsoDate(value) && value <= today;
+  return isCompleteDate(value) && value <= today;
 }
 
 /**

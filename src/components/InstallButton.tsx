@@ -81,6 +81,7 @@ export function InstallButton() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [iosOpen, setIosOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -118,7 +119,10 @@ export function InstallButton() {
       }
       return;
     }
-    if (env === "ios") setIosOpen(true);
+    if (env === "ios") {
+      triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setIosOpen(true);
+    }
   }
 
   return (
@@ -174,17 +178,29 @@ export function InstallButton() {
         ref={dialogRef}
         aria-labelledby="install-ios-title"
         aria-describedby="install-ios-body"
-        onClose={() => setIosOpen(false)}
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40 print:hidden"
+        onClose={() => {
+          setIosOpen(false);
+          // Native <dialog> restores focus on most browsers; do it explicitly for the ones that do not (iOS Safari).
+          triggerRef.current?.focus();
+          triggerRef.current = null;
+        }}
+        // BUG-011 / REQ-046: a tap on the backdrop is a click whose target is the <dialog> itself. The padding lives
+        // on the inner wrapper, so a tap inside the content never has the dialog as its target.
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setIosOpen(false);
+        }}
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-card p-0 text-foreground shadow-lg backdrop:bg-black/40 print:hidden"
       >
-        <h2 id="install-ios-title" className="text-lg font-bold">
-          {t("button")}
-        </h2>
-        <p id="install-ios-body" className="mt-2 text-base text-muted-foreground">
-          {t("iosSteps")}
-        </p>
-        <div className="mt-6 flex justify-end">
-          <Button onClick={() => setIosOpen(false)}>{tc("close")}</Button>
+        <div className="p-6">
+          <h2 id="install-ios-title" className="text-lg font-bold">
+            {t("button")}
+          </h2>
+          <p id="install-ios-body" className="mt-2 text-base text-muted-foreground">
+            {t("iosSteps")}
+          </p>
+          <div className="mt-6 flex justify-end">
+            <Button onClick={() => setIosOpen(false)}>{tc("close")}</Button>
+          </div>
         </div>
       </dialog>
     </>

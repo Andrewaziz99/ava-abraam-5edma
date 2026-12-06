@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/Toast";
 import { resolveLocale, localeDir } from "@/i18n/config";
-import { isIsoDate } from "@/lib/attendance";
+import { MIN_DATE, isCompleteDate } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
 import { classHref } from "@/lib/class-url";
@@ -181,8 +181,9 @@ function DashboardView({ classId }: { classId: string }) {
   const canExport = rangeOk && !loading && hasSessions;
 
   function onDateChange(setter: (value: string) => void, value: string) {
-    // An empty or impossible value (cleared or typed by hand) is ignored; the field keeps the last valid date.
-    if (isIsoDate(value)) setter(value);
+    // BUG-005: an empty, impossible or half-typed value (year 0002, 0020, 0202...) is ignored, so no query runs
+    // while typing; the field keeps the last valid date.
+    if (isCompleteDate(value)) setter(value);
   }
 
   const selectedNames = categories.filter((c) => selection.includes(c.id)).map((c) => c.name);
@@ -281,7 +282,7 @@ function DashboardView({ classId }: { classId: string }) {
   }
 
   const backHref = classHref(classId);
-  const header = <PageHeader title={t("dash.title")} back={{ href: backHref, label: t("class.back") }} />;
+  const header = <PageHeader title={t("dash.title")} back={{ href: backHref, label: t("class.backToClass") }} />;
 
   if (base.status === "loading") {
     return (
@@ -354,7 +355,7 @@ function DashboardView({ classId }: { classId: string }) {
       <div className="flex flex-col gap-4 print:hidden">
         <PageHeader
           title={t("dash.title")}
-          back={{ href: backHref, label: t("class.back") }}
+          back={{ href: backHref, label: t("class.backToClass") }}
           actions={
             <Button variant="outline" disabled={!canExport} loading={exporting} onClick={onExport}>
               {exporting ? t("dash.exportPreparing") : t("dash.export")}
@@ -386,12 +387,17 @@ function DashboardView({ classId }: { classId: string }) {
             type="date"
             className={fieldClass}
             value={from}
+            min={MIN_DATE}
             max={today}
             required
             aria-invalid={!rangeOk || undefined}
             aria-describedby={rangeOk ? undefined : "dash-range-error"}
             onChange={(e) => onDateChange(setFrom, e.target.value)}
           />
+          {/* BUG-009: always DD/MM/YYYY with 0-9, whatever the device shows in the native field. */}
+          <span dir="ltr" className="text-start text-sm font-normal text-muted-foreground tabular-nums">
+            <bdi>{formatDate(from)}</bdi>
+          </span>
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
           {t("dash.to")}
@@ -399,12 +405,16 @@ function DashboardView({ classId }: { classId: string }) {
             type="date"
             className={fieldClass}
             value={to}
+            min={MIN_DATE}
             max={today}
             required
             aria-invalid={!rangeOk || undefined}
             aria-describedby={rangeOk ? undefined : "dash-range-error"}
             onChange={(e) => onDateChange(setTo, e.target.value)}
           />
+          <span dir="ltr" className="text-start text-sm font-normal text-muted-foreground tabular-nums">
+            <bdi>{formatDate(to)}</bdi>
+          </span>
         </label>
         <CategoryMultiSelect
           className="col-span-2 sm:col-span-2"

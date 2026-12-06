@@ -18,6 +18,7 @@ import { chunk } from "../batch";
 import { CONFIG_MISSING_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { CATEGORY_NAME_MAX, isDocId, normalizeName, validateName } from "../names";
+import { withWriteTimeout } from "../write-timeout";
 
 export type CategoryItem = { id: string; name: string };
 
@@ -54,11 +55,14 @@ export async function listCategories(classId: string, uid: string): Promise<Cate
 export async function addCategory(classId: string, uid: string, name: string): Promise<CategoryItem> {
   requireClassId(classId);
   const trimmed = requireName(name);
-  const ref = await addDoc(collection(requireDb(), "classes", classId, "categories"), {
-    name: trimmed,
-    ownerUid: uid,
-    createdAt: serverTimestamp(),
-  });
+  // BUG-002 (temporary, replaced by the v0.2 offline work): fail fast offline, give up after a timeout.
+  const ref = await withWriteTimeout(() =>
+    addDoc(collection(requireDb(), "classes", classId, "categories"), {
+      name: trimmed,
+      ownerUid: uid,
+      createdAt: serverTimestamp(),
+    }),
+  );
   return { id: ref.id, name: trimmed };
 }
 
@@ -67,7 +71,9 @@ export async function renameCategory(classId: string, categoryId: string, name: 
   requireClassId(classId);
   if (!isDocId(categoryId)) invalid("Invalid category ID", "app/invalid-id");
   const trimmed = requireName(name);
-  await updateDoc(doc(requireDb(), "classes", classId, "categories", categoryId), { name: trimmed });
+  await withWriteTimeout(() =>
+    updateDoc(doc(requireDb(), "classes", classId, "categories", categoryId), { name: trimmed }),
+  );
   return trimmed;
 }
 
@@ -94,8 +100,8 @@ export async function deleteCategory(classId: string, uid: string, categoryId: s
   for (const group of chunk(sessions.docs)) {
     const batch = writeBatch(db);
     for (const s of group) batch.delete(s.ref);
-    await batch.commit();
+    await withWriteTimeout(() => batch.commit());
   }
 
-  await deleteDoc(doc(db, "classes", classId, "categories", categoryId));
+  await withWriteTimeout(() => deleteDoc(doc(db, "classes", classId, "categories", categoryId)));
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Alert } from "@/components/Alert";
@@ -15,6 +15,7 @@ import {
   countChecked,
   isGridDirty,
   isSelectableDate,
+  MIN_DATE,
   sessionsToWrite,
   toggleCell,
   type Grid,
@@ -26,10 +27,11 @@ import { classHref } from "@/lib/class-url";
 import { listCategories, type CategoryItem } from "@/lib/data/categories";
 import { getClass } from "@/lib/data/classes";
 import { listMembers, type MemberItem } from "@/lib/data/members";
-import { getExistingSessions, saveSessions } from "@/lib/data/sessions";
-import { todayCairo, formatNumber } from "@/lib/dates";
-import { dataErrorKey, type ErrorKey } from "@/lib/errors";
+import { confirmPendingSave, getExistingSessions, saveSessions } from "@/lib/data/sessions";
+import { todayCairo, formatDate, formatNumber } from "@/lib/dates";
+import { SAVE_UNCONFIRMED_CODE, dataErrorKey, errorCode, type ErrorKey } from "@/lib/errors";
 import { sortByName } from "@/lib/names";
+import { useUnsavedGuard } from "@/lib/use-unsaved-guard";
 
 type State =
   | { status: "loading" }
@@ -124,6 +126,11 @@ function AttendanceView({ classId }: { classId: string }) {
   const stateReady = state.status === "ready";
   // Identifies the lookup that answers the current date (plus reload counters).
   const sessionKey = `${date}|${attempt}|${sessionAttempt}`;
+  // Latest key, readable from async callbacks (BUG-004) to drop answers that belong to another date.
+  const keyRef = useRef(sessionKey);
+  useEffect(() => {
+    keyRef.current = sessionKey;
+  }, [sessionKey]);
 
   // The saved sessions of ALL categories for the chosen date prefill the grid.
   useEffect(() => {
@@ -157,6 +164,8 @@ function AttendanceView({ classId }: { classId: string }) {
   const dirty = sessionReady && isGridDirty(memberIds, categoryIds, grid, baseline);
   const toWrite = existing ? sessionsToWrite(memberIds, categoryIds, grid, existing) : {};
   const nothingToSave = Object.keys(toWrite).length === 0;
+  // BUG-001: unsaved marks are protected against leaving the screen (links, Log out, Back, reload, tab close).
+  const leaveGuard = useUnsavedGuard(dirty);
 
   function retry() {
     setState({ status: "loading" });
@@ -165,7 +174,8 @@ function AttendanceView({ classId }: { classId: string }) {
 
   /** Changing the date: ask first when there are unsaved marks. */
   function onDateChange(value: string) {
-    // An empty or future value (typed by hand) is ignored; the field keeps the last valid date.
+    // BUG-005: only a finished date acts. Empty, future, or half-typed values (year 0002, 0020, 0202...) are
+    // ignored, so no dialog and no reads fire while typing; the field keeps the last valid date.
     if (!isSelectableDate(value, today) || value === date) return;
     if (dirty) {
       setPendingDate(value);
@@ -192,15 +202,43 @@ function AttendanceView({ classId }: { classId: string }) {
         r?.key === savedKey && r.status === "ready" ? { ...r, existing: { ...r.existing, ...sessions } } : r,
       );
       toast.success(t("att.saveOk"));
-    } catch {
-      // The batch is atomic: nothing was written. Marks stay as they are; Save is enabled again.
-      toast.error(t("att.saveErr"));
+    } catch (e) {
+      // Marks stay as they are; Save is enabled again.
+      if (errorCode(e) === SAVE_UNCONFIRMED_CODE) {
+        // BUG-004: no answer in time. The batch may still be committed, so do not say "not saved".
+        toast.error(t("att.saveUnconfirmed"));
+        void reconcileAfterTimeout(savedKey, savedGrid);
+      } else {
+        // Offline pre-check or a rejected batch: atomic, nothing was written.
+        toast.error(t("att.saveErr"));
+      }
     } finally {
       setSaving(false);
     }
   }
 
-  const header = <PageHeader title={t("att.title")} back={{ href: classHref(classId), label: t("class.back") }} />;
+  /**
+   * BUG-004: waits until the SDK has delivered or dropped the queued batch, then reads what is stored.
+   * Only the baseline and the saved-state are replaced; the marks on screen are never touched, so the grid
+   * is clean when the batch was committed and stays dirty (marks kept) when it was not.
+   */
+  async function reconcileAfterTimeout(savedKey: string, savedGrid: Grid) {
+    try {
+      const fresh = await confirmPendingSave(classId, categoryIds, date);
+      if (keyRef.current !== savedKey) return; // another date is on screen now
+      const stored = buildGrid(memberIds, categoryIds, fresh);
+      setBaseline(stored);
+      setResult((r) => (r?.key === savedKey && r.status === "ready" ? { ...r, existing: fresh } : r));
+      if (isGridDirty(memberIds, categoryIds, savedGrid, stored)) toast.error(t("att.saveErr"));
+      else toast.success(t("att.saveOk"));
+    } catch {
+      // Still unknown (e.g. read failed): leave the screen as it is; the user can press Save again.
+    }
+  }
+
+  const header = (
+    <PageHeader title={t("att.title")} back={{ href: classHref(classId), label: t("class.backToClass") }} />
+  );;
 
   if (state.status === "loading") {
     return (
@@ -276,18 +314,25 @@ function AttendanceView({ classId }: { classId: string }) {
     <div className="flex flex-col gap-4">
       {header}
 
-      <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
-        {t("att.date")}
-        <input
-          type="date"
-          className={fieldClass}
-          value={date}
-          max={today}
-          required
-          disabled={saving}
-          onChange={(e) => onDateChange(e.target.value)}
-        />
-      </label>
+      <div className="flex min-w-0 flex-col gap-1">
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold">
+          {t("att.date")}
+          <input
+            type="date"
+            className={fieldClass}
+            value={date}
+            min={MIN_DATE}
+            max={today}
+            required
+            disabled={saving}
+            onChange={(e) => onDateChange(e.target.value)}
+          />
+        </label>
+        {/* BUG-009: the native field follows the device format and digits; this line is always DD/MM/YYYY, 0-9. */}
+        <p dir="ltr" className="text-sm text-muted-foreground tabular-nums" data-testid="att-date-text">
+          <bdi>{formatDate(date)}</bdi>
+        </p>
+      </div>
 
       {sessionLoading && (
         <div aria-busy="true" className="flex flex-col gap-2">
@@ -372,6 +417,17 @@ function AttendanceView({ classId }: { classId: string }) {
           setPendingDate(null);
         }}
         onCancel={() => setPendingDate(null)}
+      />
+
+      {/* BUG-001: leaving through a link, Log out or the Back button while marks are unsaved. */}
+      <ConfirmDialog
+        open={leaveGuard.open}
+        title={t("att.discard.title")}
+        confirmLabel={t("att.discard.ok")}
+        cancelLabel={t("att.discard.keep")}
+        destructive
+        onConfirm={leaveGuard.confirm}
+        onCancel={leaveGuard.cancel}
       />
     </div>
   );

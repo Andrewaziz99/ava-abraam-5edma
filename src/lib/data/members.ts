@@ -18,6 +18,7 @@ import { chunk } from "../batch";
 import { CONFIG_MISSING_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { MEMBER_NAME_MAX, isDocId, normalizeName, validateName } from "../names";
+import { withWriteTimeout } from "../write-timeout";
 
 export type MemberItem = { id: string; name: string };
 
@@ -54,11 +55,14 @@ export async function listMembers(classId: string, uid: string): Promise<MemberI
 export async function addMember(classId: string, uid: string, name: string): Promise<MemberItem> {
   requireClassId(classId);
   const trimmed = requireName(name);
-  const ref = await addDoc(collection(requireDb(), "classes", classId, "members"), {
-    name: trimmed,
-    ownerUid: uid,
-    createdAt: serverTimestamp(),
-  });
+  // BUG-002 (temporary, replaced by the v0.2 offline work): fail fast offline, give up after a timeout.
+  const ref = await withWriteTimeout(() =>
+    addDoc(collection(requireDb(), "classes", classId, "members"), {
+      name: trimmed,
+      ownerUid: uid,
+      createdAt: serverTimestamp(),
+    }),
+  );
   return { id: ref.id, name: trimmed };
 }
 
@@ -67,7 +71,7 @@ export async function renameMember(classId: string, memberId: string, name: stri
   requireClassId(classId);
   if (!isDocId(memberId)) invalid("Invalid member ID", "app/invalid-id");
   const trimmed = requireName(name);
-  await updateDoc(doc(requireDb(), "classes", classId, "members", memberId), { name: trimmed });
+  await withWriteTimeout(() => updateDoc(doc(requireDb(), "classes", classId, "members", memberId), { name: trimmed }));
   return trimmed;
 }
 
@@ -97,8 +101,8 @@ export async function deleteMember(classId: string, uid: string, memberId: strin
     for (const s of group) {
       batch.update(s.ref, { [`marks.${memberId}`]: deleteField(), updatedAt: serverTimestamp() });
     }
-    await batch.commit();
+    await withWriteTimeout(() => batch.commit());
   }
 
-  await deleteDoc(doc(db, "classes", classId, "members", memberId));
+  await withWriteTimeout(() => deleteDoc(doc(db, "classes", classId, "members", memberId)));
 }

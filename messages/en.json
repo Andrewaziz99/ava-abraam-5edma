@@ -40,6 +40,7 @@
       "tooMany": "Too many attempts. Try again later."
     },
     "network": "Connection problem. Check your internet and try again.",
+    "offline": "You're offline. Connect to the internet to continue.",
     "unknown": "Something went wrong. Please try again.",
     "config": {
       "title": "App setup is incomplete",
@@ -89,6 +90,7 @@
   "class": {
     "notFound": "Class not found.",
     "back": "My classes",
+    "backToClass": "Back to class",
     "takeAttendance": "Take attendance",
     "dashboard": "Dashboard"
   },
@@ -131,6 +133,7 @@
     "saving": "Saving…",
     "saveOk": "Saved",
     "saveErr": "Not saved. Check your connection and try again. Your marks are kept.",
+    "saveUnconfirmed": "Couldn't confirm the save. Check your connection. Your marks are kept, and this screen updates when the connection returns.",
     "noMembers": "This class has no members yet.",
     "noMembersLink": "Add members",
     "noCategories": "Add a category first (e.g. Liturgy).",

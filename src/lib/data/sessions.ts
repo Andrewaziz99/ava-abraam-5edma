@@ -1,10 +1,20 @@
 // Sessions data layer (architecture §3, REQ-016..021, BR-04, BR-05, BR-07). Client SDK only; the rules are the boundary.
 // Path: classes/{classId}/sessions/{categoryId}_{date} with fields exactly
 // { ownerUid, categoryId, date, marks, updatedAt }. Re-saving the same class x category x date overwrites one document.
-import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  waitForPendingWrites,
+  where,
+  writeBatch,
+} from "firebase/firestore";
 import { isIsoDate, parseStoredMarks, sessionId, type Marks } from "../attendance";
 import type { DashboardSession } from "../dashboard";
-import { CONFIG_MISSING_CODE } from "../errors";
+import { CONFIG_MISSING_CODE, SAVE_UNCONFIRMED_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { isDocId } from "../names";
 
@@ -89,8 +99,9 @@ export const MAX_BATCH_SESSIONS = 500;
  * `writeBatch` (all or nothing; each `set` creates or overwrites). Each marks object must already hold one
  * boolean per current member (`sessionsToWrite`). `updatedAt` is the server time, as the rules require
  * (`== request.time`).
- * Offline: rejects with code `unavailable` (immediately when the browser is offline, or after SAVE_TIMEOUT_MS).
- * The queued batch may still be applied later by the SDK; it carries the same marks the user saw.
+ * Offline: rejects with code `unavailable` immediately (nothing was queued). No answer after SAVE_TIMEOUT_MS:
+ * rejects with SAVE_UNCONFIRMED_CODE; the queued batch may still be applied later by the SDK, so callers
+ * must not claim "not saved" and should call `confirmPendingSave`.
  */
 export async function saveSessions(
   classId: string,
@@ -115,11 +126,29 @@ export async function saveSessions(
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(Object.assign(new Error("Save timed out"), { code: "unavailable" })), SAVE_TIMEOUT_MS);
+    // BUG-004: a timeout is NOT proof that nothing was written, so it gets its own code.
+    timer = setTimeout(
+      () => reject(Object.assign(new Error("Save not confirmed"), { code: SAVE_UNCONFIRMED_CODE })),
+      SAVE_TIMEOUT_MS,
+    );
   });
   try {
     await Promise.race([write, timeout]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * BUG-004: after `saveSessions` rejected with SAVE_UNCONFIRMED_CODE. Waits until the SDK has delivered (or
+ * dropped) every queued write, then re-reads the saved sessions of the date, so the caller learns what is
+ * really stored. Stays pending while the connection is down.
+ */
+export async function confirmPendingSave(
+  classId: string,
+  categoryIds: readonly string[],
+  date: string,
+): Promise<Record<string, Marks | null>> {
+  await waitForPendingWrites(requireDb());
+  return getExistingSessions(classId, categoryIds, date);
 }

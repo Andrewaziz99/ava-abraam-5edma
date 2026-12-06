@@ -14,8 +14,10 @@ import {
   validateName,
   type NameError,
 } from "@/lib/names";
+import { useOnline } from "@/lib/use-online";
 import { Alert } from "./Alert";
 import { Button } from "./Button";
+import { OfflineNotice } from "./OfflineNotice";
 import { TextField } from "./TextField";
 
 /** SCR-002 "Create class" dialog (US-004). On success it opens the new class (SCR-003). */
@@ -29,6 +31,7 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
   const [fieldError, setFieldError] = useState<NameError | null>(null);
   const [formError, setFormError] = useState<ErrorKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const online = useOnline();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -90,6 +93,7 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
       </h2>
       <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-4">
         {formError && <Alert>{t(formError)}</Alert>}
+        <OfflineNotice />
         <TextField
           label={t("classes.name")}
           name="className"
@@ -106,7 +110,8 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
           <Button variant="outline" onClick={close} disabled={submitting}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" loading={submitting}>
+          {/* BUG-002 (temporary): no create while offline; the notice explains why. */}
+          <Button type="submit" loading={submitting} disabled={!online}>
             {t("common.create")}
           </Button>
         </div>

@@ -4,6 +4,7 @@ import { addDoc, collection, doc, getDoc, getDocs, query, serverTimestamp, where
 import { CONFIG_MISSING_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { CLASS_NAME_MAX, isDocId, normalizeName, validateName } from "../names";
+import { withWriteTimeout } from "../write-timeout";
 
 export type ClassItem = { id: string; name: string };
 
@@ -19,11 +20,14 @@ export async function createClass(uid: string, name: string): Promise<string> {
   if (validateName(trimmed, CLASS_NAME_MAX) !== null) {
     throw Object.assign(new Error("Invalid class name"), { code: "app/invalid-name" });
   }
-  const ref = await addDoc(collection(requireDb(), "classes"), {
-    name: trimmed,
-    ownerUid: uid,
-    createdAt: serverTimestamp(),
-  });
+  // BUG-002 (temporary, replaced by the v0.2 offline work): fail fast offline, give up after a timeout.
+  const ref = await withWriteTimeout(() =>
+    addDoc(collection(requireDb(), "classes"), {
+      name: trimmed,
+      ownerUid: uid,
+      createdAt: serverTimestamp(),
+    }),
+  );
   return ref.id;
 }
 

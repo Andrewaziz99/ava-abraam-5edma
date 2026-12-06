@@ -844,3 +844,45 @@ No change to `next.config.ts` expected, not verified in a browser:
 ### Follow-ups
 - If html2canvas misbehaves on iOS, evaluate `html2canvas-pro` (maintained) as the replacement.
 - Page numbers in the PDF footer (not asked for).
+
+## v0.1.1 · Bug-fix release (2026-12-07)
+
+Fixes BUG-001 to BUG-012 as listed below; BUG-013 (iOS PDF) was already fixed and confirmed working by Andrew. No shell and no git in this session: `npm run lint`, `typecheck`, `npm test` and `npm run build` were NOT run, nothing was tried in a browser or on a device. Everything was re-read only. Version bumped to 0.1.1 in `package.json`.
+
+### What changed, per bug
+- **BUG-001** (unsaved-changes guard): new `src/lib/unsaved-guard.ts` (pure: `shouldInterceptLinkClick`, `GUARD_SELECTOR`) and `src/lib/use-unsaved-guard.ts` (hook). While the grid is dirty: `beforeunload` (reload, tab close); a capture-phase document click handler holds back clicks on same-origin `<a href>` and on `[data-unsaved-guard]` elements (the Log out button), opens a second `ConfirmDialog` (`att.discard.*` texts) and, on Discard, replays the click with `el.click()`; a sentinel history entry plus `popstate` handles the browser Back button/gesture (Keep pushes the sentinel again, Discard calls `history.back()`). State is set only from event handlers, never in an effect body. `attendance/page.tsx` uses it with `dirty`; `AppHeader.tsx` marks Log out with `data-unsaved-guard`. Limitation: the sentinel entry stays in the history after a save or after leaving by link, so one extra Back press can land on the same screen again; forward gestures are not intercepted; the language switch is not guarded (it keeps the page state).
+- **BUG-011**: `InstallButton.tsx`: `<dialog onClick>` closes when `e.target === e.currentTarget`; padding moved to an inner `div` so taps inside never hit the dialog element; Esc and Close kept; focus is returned to the trigger in `onClose` (explicit, for iOS Safari).
+- **BUG-003**: new key `class.backToClass` ("Back to class" / "العودة إلى الفصل") used on members, categories, attendance and dashboard; `class.back` stays for the hub and the not-found links (they do go to the list). The SCR-004 wireframe shows the class name as the label; "Back to class" was chosen because members/categories/attendance do not hold the class name. Follow-up if Andrew wants the name.
+- **BUG-004**: `saveSessions` now rejects with `SAVE_UNCONFIRMED_CODE` (`errors.ts`) on the 15 s timeout (offline pre-check keeps `unavailable`, since nothing was queued). The page shows the new neutral `att.saveUnconfirmed` toast, keeps the marks, then `confirmPendingSave` (`sessions.ts`: `waitForPendingWrites` + re-read) replaces only the baseline and the saved-state when the connection returns: clean grid + "Saved" toast if the batch was committed, still dirty + "Not saved" toast if it was dropped. Answers for another date are ignored (`keyRef`).
+- **BUG-005**: `MIN_DATE = "2020-01-01"` and `isCompleteDate` in `attendance.ts`; `isSelectableDate` requires it; the dashboard handler uses `isCompleteDate`; both date inputs get `min`. Product assumption to confirm: no attendance before 2020.
+- **BUG-006**: `ci.yml` push trigger is `[main, master]` (plus `pull_request`).
+- **BUG-009**: a `DD/MM/YYYY` text (via `formatDate`, `dir="ltr"`) under the attendance date and the dashboard From/To. Searched `src/` for `toLocale*`, `Intl.DateTimeFormat`, `toISOString`: the only other date output is `formatDate` (print header, PDF).
+- **BUG-010**: `next.config.ts` sets `env.NEXT_PUBLIC_BUILD_ID = VERCEL_GIT_COMMIT_SHA ?? Date.now()`; `ServiceWorkerRegistrar` registers `/sw.js?v=<id>` (`swUrlForBuild`); `public/sw.js` reads `?v=` from `self.location.search` (same sanitising pattern as `sanitizeBuildId`), names its cache `5edma-static-<id>` and still deletes other `5edma-*` caches on activate. `pwa.ts` + `pwa.test.ts` updated. The `/sw.js` header rule matches by path, so the query does not affect it.
+- **BUG-008**: `AppHeader.tsx`: `window.location.replace("/login")` after `signOut` (no `useRouter`).
+- **BUG-002 (temporary, replaced by v0.2)**: `src/lib/write-timeout.ts` (`withWriteTimeout`: offline fails at once, else 15 s) wraps `createClass`, `addMember`, `renameMember`, `addCategory`, `renameCategory` and the commits/deletes of the two delete cascades. `src/lib/use-online.ts` + `src/components/OfflineNotice.tsx` + key `err.offline`: while offline, create class (button and dialog Create), Add, rename (pencil, Save), delete (trash) are disabled with the notice. Dialogs and spinners now always end within about 15 s. Caveat: after a timeout the SDK may still deliver the write later (an item can appear after a reload); this is exactly what v0.2 removes. Delete this file set when TASK-014+ lands.
+
+### Not done on purpose
+- **BUG-007**: needs Firebase console setup; options written in `docs/07-release/handover.md` section 8 (open decision for Andrew).
+- **BUG-012**: package.json untouched. Andrew runs, in `D:\WORK\Agency\5edma`: `npm audit fix` (non-breaking; fixes `websocket-driver`), then `npm ls @grpc/grpc-js` and `npm audit --omit=dev --audit-level=high`. If `@grpc/grpc-js` is still 1.9.x: `npm update @grpc/grpc-js`; if the `~1.9` pin of `@firebase/firestore` blocks it, add `"overrides": { "@grpc/grpc-js": "^1.14.7" }` to package.json, `npm install`, then `npm test`, `npm run test:rules`, `npm run build`. Never `npm audit fix --force` (proposes firebase 9). Reachability notes are in BUG-012. If an override is not wanted, document accepted risk and let CI ignore the two advisory IDs.
+- **BUG-013**: unaffected. `pdf-export*.ts` untouched; the dashboard changes only touch the date fields and the back label; the service worker still caches `/_next/static/` chunks, now per build.
+
+### New and updated tests
+`tests/unit/unsaved-guard.test.ts` (new), `write-timeout.test.ts` (new, fake timers), `pwa.test.ts` (build id, URL, search parsing, cache name), `attendance.test.ts` (`isCompleteDate`, partial years), `errors.test.ts` (`SAVE_UNCONFIRMED_CODE`, `err.offline` in both languages). `messages.test.ts` guards ar/en parity for `err.offline`, `class.backToClass`, `att.saveUnconfirmed`. The hooks and components have no unit tests (the vitest environment is `node`).
+
+### How to test manually
+1. Attendance: tick a chip, then tap the back link / the app name / Log out / the Back gesture / reload: each asks (Keep = nothing changes and marks stay; Discard = leaves). Save first, then leave: no prompt. Open it in a new tab with Ctrl+click: no prompt.
+2. iPhone Safari: Install app, tap the dark area: closes, focus back on the button; Esc and Close still work.
+3. Back link on Members/Categories/Attendance/Dashboard reads "Back to class" and opens the hub.
+4. DevTools Slow 3G or throttle then block network after pressing Save: after 15 s the "Couldn't confirm" toast, marks stay; restore the network: the screen settles and "Saved" (or "Not saved") appears.
+5. Desktop Chrome: type the year digit by digit in the attendance date with unsaved marks: no dialog until the year is 2020 or later; same on dashboard From/To (no extra queries in the Network tab).
+6. Push to `master` on GitHub: the CI workflow starts.
+7. Date text under the fields shows DD/MM/YYYY with 0-9 on an en-US and an ar device.
+8. After two deploys: Application > Cache Storage shows only the `5edma-static-<sha>` of the latest deploy; `/sw.js?v=<sha>` is the registered script.
+9. Log out: full page load of `/login` (Network tab shows a document request).
+10. Offline (DevTools Offline): "You're offline" notice, create/add/rename/delete disabled; throttle to "Offline" after pressing Add: the spinner ends with a connection error within about 15 s.
+11. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
+
+### Things to check first when the commands run
+- Lint (`react-hooks`) on `use-unsaved-guard.ts` (refs read in handlers only) and on the `keyRef` effect in the attendance page.
+- Type check of `event.returnValue = ""` and of `shouldInterceptLinkClick(event, ...)` with a `MouseEvent`.
+- Next.js `pushState` / `popstate` behaviour of the sentinel entry in the real App Router (not tried).

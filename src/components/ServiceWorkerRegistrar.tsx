@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect } from "react";
-import { SW_URL, shouldRegisterServiceWorker } from "@/lib/pwa";
+import { shouldRegisterServiceWorker, swUrlForBuild } from "@/lib/pwa";
 
-/** Registers /sw.js in production only. Renders nothing; no state. */
+/** Registers /sw.js?v=<build id> in production only (BUG-010). Renders nothing; no state. */
 export function ServiceWorkerRegistrar() {
   useEffect(() => {
     if (!shouldRegisterServiceWorker(process.env.NODE_ENV, typeof navigator === "undefined" ? undefined : navigator)) return;
-    navigator.serviceWorker.register(SW_URL, { scope: "/" }).catch(() => {
+    // Literal property read so Next.js inlines the value (set in next.config.ts).
+    const url = swUrlForBuild(process.env.NEXT_PUBLIC_BUILD_ID);
+    navigator.serviceWorker.register(url, { scope: "/" }).catch(() => {
       // Non-fatal: the app works without the service worker.
     });
   }, []);

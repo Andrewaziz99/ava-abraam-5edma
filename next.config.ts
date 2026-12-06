@@ -69,6 +69,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // Do not advertise the framework (`X-Powered-By: Next.js`).
   poweredByHeader: false,
+  // BUG-010: one id per build (Vercel commit SHA, else the build time). The registrar appends it to /sw.js so each
+  // deploy gets its own service-worker URL and cache name. Not a secret; it ends up in the client bundle.
+  env: {
+    NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA ?? String(Date.now()),
+  },
   async headers() {
     return [
       {

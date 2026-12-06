@@ -3,6 +3,34 @@
 
 export const SW_URL = "/sw.js";
 
+/** Cache name prefix; the service worker deletes every `5edma-*` cache that is not the current one. */
+export const CACHE_PREFIX = "5edma-";
+
+const BUILD_ID_PATTERN = /^[A-Za-z0-9._-]{1,40}$/;
+
+/**
+ * BUG-010: a build identifier that is safe to put in a URL and a cache name. Anything else (missing, too long,
+ * odd characters) becomes "dev", so a bad value can never break registration. public/sw.js mirrors this.
+ */
+export function sanitizeBuildId(value: string | null | undefined): string {
+  return value && BUILD_ID_PATTERN.test(value) ? value : "dev";
+}
+
+/** `/sw.js?v=<build id>`: a new URL per deploy makes the browser install the new worker and rotate the cache. */
+export function swUrlForBuild(buildId: string | null | undefined): string {
+  return `${SW_URL}?v=${encodeURIComponent(sanitizeBuildId(buildId))}`;
+}
+
+/** The build id the worker was registered with, read from its own `location.search` (`?v=...`). */
+export function buildIdFromSearch(search: string): string {
+  return sanitizeBuildId(new URLSearchParams(search).get("v"));
+}
+
+/** Name of the static-assets cache for a build. */
+export function cacheNameForBuild(buildId: string | null | undefined): string {
+  return `${CACHE_PREFIX}static-${sanitizeBuildId(buildId)}`;
+}
+
 export const CACHEABLE_EXACT = ["/offline.html", "/icons/192", "/icons/512", "/icons/maskable", "/icons/180"];
 export const CACHEABLE_PREFIXES = ["/_next/static/"];
 

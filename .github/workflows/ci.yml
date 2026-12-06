@@ -3,7 +3,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    # BUG-006: production deploys from `master` (Vercel), so both names are covered.
+    branches: [main, master]
 
 permissions:
   contents: read

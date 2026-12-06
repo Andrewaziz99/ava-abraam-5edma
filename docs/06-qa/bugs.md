@@ -16,10 +16,13 @@ Severity scale: Critical (data loss or security breach, no workaround), High (co
 
 Release gate (test-plan §5, "no open Critical/High"): met. No code was changed by QA.
 Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm audit` run; everything above is still static-only.
+Update 2026-12-07 (v0.1.1 by developer, no shell): each entry below carries a Status line. Fixed in v0.1.1 (pending verification): BUG-001, 003, 004, 005, 006, 008, 009, 010, 011. Deferred to v0.2 (partial guard only): BUG-002. Open, needs Andrew: BUG-007, BUG-012. BUG-013 was fixed earlier (Andrew confirmed Export PDF works on iOS) and is unaffected.
 
 ---
 
 ## BUG-001 · Medium · No warning when leaving the attendance screen with unsaved checks
+
+- **Status: Fixed in v0.1.1 (pending verification).** `use-unsaved-guard.ts`, `unsaved-guard.ts`; see dev-log "v0.1.1".
 
 - Priority: P2 (fix in v0.1.1 or with v0.2 attendance work)
 - Affects: TC-038 (P2, **Fail**) · REQ-032 (Must) · US-010
@@ -32,6 +35,8 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 - Suggested fix: while `dirty`, (a) add a `beforeunload` handler (covers reload, tab close, address-bar navigation), and (b) intercept in-app navigation: a capture-phase click handler on same-origin `<a>` elements that opens the existing `ConfirmDialog` (`att.discard.*`), plus `popstate` handling for browser Back (push a sentinel history entry while dirty). Add a unit test for the dirty-guard hook.
 
 ## BUG-002 · Medium · Writes made while offline or on a bad network never finish: no error, controls locked
+
+- **Status: Deferred to v0.2 (BUG-002 partial).** v0.1.1 adds a temporary guard (write actions disabled while offline, 15 s timeout so dialogs close); the real fix is the offline work (CR-004, TASK-014+). Pending verification.
 
 - Priority: P2
 - Affects: TC-056 (P2, **Fail**) · REQ-005 / REQ-020 spirit · US-004, US-006…009 · NFR-001-adjacent UX
@@ -49,6 +54,8 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-003 · Low · Back link on class sub-pages says "My classes" but goes to the class hub
 
+- **Status: Fixed in v0.1.1 (pending verification).** New key `class.backToClass` ("Back to class").
+
 - Affects: TC-090 (P1, still Pass: URLs are correct) · REQ-007 UX · US-005
 - Env: ar and en, all four sub-pages. Code-confirmed.
 - Steps: open Members, Categories, Attendance or Dashboard of any class. The back link text is `t("class.back")` = "My classes" / «فصولي» (`members/page.tsx:191`, `categories/page.tsx:202`, `attendance/page.tsx:203`, `dashboard/page.tsx:186`) but its `href` is `classHref(classId)` (the hub).
@@ -58,6 +65,8 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-004 · Low · "Not saved" toast can be wrong: a timed-out attendance save may still be committed later
 
+- **Status: Fixed in v0.1.1 (pending verification).** Neutral "couldn't confirm" toast; marks kept; saved state re-read after `waitForPendingWrites`.
+
 - Affects: TC-035 and TC-073 ("nothing written") · REQ-020 · US-010
 - Env: slow or flapping connection where `navigator.onLine` stays `true`. Code-confirmed; reproduce with DevTools "Slow 3G" plus a short stall.
 - Code: `saveSessions` rejects after `SAVE_TIMEOUT_MS = 15 s` (`src/lib/data/sessions.ts:114-123`) but the underlying `batch.commit()` keeps going and the SDK sends it when the network returns (the doc comment at `:92-94` and the dev-log admit it). The page shows `att.saveErr` "Not saved ... Your marks are kept" (`attendance/page.tsx:195-198`) although the data may be saved a moment later. The baseline is not reset, so the grid still looks dirty.
@@ -66,6 +75,8 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-005 · Low · Typing a date by hand fires the handler for intermediate dates (desktop Chrome/Edge)
 
+- **Status: Fixed in v0.1.1 (pending verification).** `isCompleteDate` / `MIN_DATE` (2020-01-01) on both screens, plus `min` on the inputs.
+
 - Affects: TC-033, TC-038 · REQ-016 · US-010; also the dashboard From/To (REQ-022)
 - Env: desktop Chrome/Edge (segmented date field). Code-confirmed; reproduce: type the year digit by digit.
 - Actual: each keystroke in the year segment yields a valid ISO value (`0002-12-07`, `0020-…`, `0202-…`, `2026-…`). Attendance: `onDateChange` accepts any past date (`attendance/page.tsx:167-175`), so with unsaved checks the "Discard unsaved changes?" dialog pops up on the first keystroke, and otherwise up to 4 sets of session reads fire (Spark read quota). Dashboard: `onDateChange` accepts any real date (`dashboard/page.tsx:155-158`), so queries run for ranges starting in year 2, 20, 202. Final state is correct (stale responses are dropped).
@@ -73,11 +84,15 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-006 · Low · CI does not run for pushes to the production branch
 
+- **Status: Fixed in v0.1.1 (pending verification).** `branches: [main, master]`. Making the check required before Vercel promotes is still a GitHub/Vercel setting for Andrew.
+
 - Affects: test-plan §4 entry criteria, §5a "CI first run is green" · process
 - Evidence: `.github/workflows/ci.yml:3-6` triggers on `pull_request` and `push` to `main`; `docs/project-state.md` says the Vercel production branch is `master`. A direct push to `master` triggers Vercel but no CI (lint, typecheck, tests, rules, audit).
 - Suggested fix: `branches: [main, master]` (or rename the branch); make the check required before Vercel promotes.
 
 ## BUG-007 · Low · No abuse control on open sign-up and unbounded writes (Spark quota)
+
+- **Status: Open: needs Andrew.** Options documented in `docs/07-release/handover.md` section 8; needs Firebase console setup.
 
 - Affects: NFR-001 · security.md baseline (OWASP ASVS L2 resource/anti-automation) · REQ-001
 - Evidence: `docs/01-sales/solution-outline.md:124` says the Firebase config is "protected by rules + App Check"; no App Check exists in `src/` (grep for `appCheck|ReCaptcha` finds nothing). Anyone can create accounts, and rules allow an owner to create unlimited classes/members/categories/sessions (`firestore.rules:78,83,90,103`). The daily Spark read/write quota can be exhausted by a script, which would stop the real servants.
@@ -86,11 +101,15 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-008 · Low · Logout leaves the in-memory Firestore cache alive until the next page load
 
+- **Status: Fixed in v0.1.1 (pending verification).** `window.location.replace("/login")` after `signOut`.
+
 - Affects: TC-081 (P1, static Pass with this note) · REQ-003, REQ-035 · NFR-001
 - Evidence: `logOut()` only calls `signOut` (`src/lib/auth.ts:24-26`); the `Firestore` instance with `memoryLocalCache()` is kept for the page's lifetime (`src/lib/firebase.ts:58-65`). On a shared device, S2 logging in on the same tab (SPA navigation, no reload) still has S1's documents in memory. Server rules still protect everything while online (reads go to the server and are denied for foreign docs), so this is only exposed to an offline cache hit on a foreign class URL.
 - Suggested fix: after `signOut`, do a hard navigation (`window.location.assign("/login")`) instead of `router.replace`, or `terminate(db)` and reset the `instance` singleton.
 
 ## BUG-009 · Low · Native date inputs show the device's date format and digits, not DD/MM/YYYY with 0-9
+
+- **Status: Fixed in v0.1.1 (pending verification).** Native picker kept; a `formatDate` text (DD/MM/YYYY, 0-9) is shown under the attendance date and dashboard From/To.
 
 - Affects: TC-053 (P1; app-rendered text passes) · REQ-031, BR-09 · US-014
 - Evidence: attendance and dashboard use `<input type="date">` (`attendance/page.tsx:281-289`, `dashboard/page.tsx:277-300`). Chrome/Safari render it in the OS locale (en-US phone: MM/DD/YYYY; ar locale: Arabic-Indic digits possible). The dev-log lists this as "found, not fixed" (item 9). The native picker was approved in the design review, so this may be accepted as a deviation.
@@ -98,11 +117,15 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 
 ## BUG-010 · Low · Service worker cache never rotates; stale static files accumulate and icon updates do not propagate
 
+- **Status: Fixed in v0.1.1 (pending verification).** `/sw.js?v=<NEXT_PUBLIC_BUILD_ID>`; cache `5edma-static-<id>`; old caches deleted on activate.
+
 - Affects: TC-082 (P2) · REQ-035, NFR-007
 - Evidence: `public/sw.js:4` has a fixed `VERSION = "v1"`; static assets are cache-first and put into `5edma-static-v1` forever (`:49-60`); the old cache is only deleted when VERSION changes (`:27`). Every deploy adds new hashed `/_next/static/*` files and the old ones are never evicted, so storage grows over time on installed phones. The precached `/icons/*` are cache-first with fixed URLs, so a changed icon never reaches existing users.
 - Suggested fix: derive VERSION from the build ID (replace at build time) or cap the cache (delete entries not referenced after N days); serve icons network-first, or version their URLs.
 
 ## BUG-011 · Medium · iOS install-instructions dialog does not close on a backdrop tap
+
+- **Status: Fixed in v0.1.1 (pending verification on an iPhone).** Backdrop tap handler, inner padding wrapper, explicit focus restore.
 
 - Priority: P2 (small fix). Note: TC-085 is a P1 TC, so the §5a gate stays red until this is fixed or accepted.
 - Affects: TC-085 (P1, **Fail**) · REQ-046 ("closable by button, backdrop and Esc") · US-018
@@ -113,6 +136,8 @@ Update 2026-12-07 (second QA pass, with a shell): BUG-012 added from a real `npm
 - Suggested fix: `onClick={(e) => { if (e.target === e.currentTarget) setIosOpen(false); }}` on the `<dialog>` (the dialog's own padding must then be on an inner wrapper so clicks inside the content do not hit the dialog element), or set `closedby="any"` where supported plus the handler for Safari.
 
 ## BUG-012 · Medium · `npm audit` reports 5 high advisories in production deps; the CI audit step is red
+
+- **Status: Open: needs Andrew.** Exact commands are in the dev-log ("v0.1.1", "Not done on purpose"); `package.json` dependencies were not touched.
 
 - Priority: P2 (needs a decision before the next release; not a live exposure)
 - Affects: test-plan §5a item 4/6 · security baseline "dependency audit before every release" (CLAUDE.md) · CI

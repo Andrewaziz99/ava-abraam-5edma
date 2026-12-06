@@ -9,12 +9,19 @@ export type ErrorKey =
   | "err.email.invalid"
   | "err.password.short"
   | "err.network"
+  | "err.offline"
   | "err.unknown"
   | "err.config.body"
   | "class.notFound";
 
 /** Thrown by our own auth helpers when the Firebase env vars are missing. */
 export const CONFIG_MISSING_CODE = "app/config-missing";
+
+/**
+ * Thrown by `saveSessions` when the answer did not arrive in time while the browser still claimed to be online
+ * (BUG-004): the batch may still be committed later, so the UI must not claim "not saved".
+ */
+export const SAVE_UNCONFIRMED_CODE = "app/save-unconfirmed";
 
 /** Extracts a string `code` from a FirebaseError-like value, or "" for anything else. */
 export function errorCode(error: unknown): string {
@@ -73,6 +80,7 @@ export function dataErrorKey(error: unknown): ErrorKey {
       return "class.notFound";
     case "unavailable":
     case "deadline-exceeded":
+    case SAVE_UNCONFIRMED_CODE:
       return "err.network";
     default:
       return "err.unknown";

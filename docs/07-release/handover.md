@@ -48,3 +48,11 @@ Status: DRAFT. Most items below are pending: no cloud resources have been create
 - Saving needs a connection; no password reset; classes cannot be renamed or deleted; 500-member cap per session.
 - CR-001, 002, 003, 005, 006 assumptions: pending Andrew's confirmation (project-state approvals log).
 - Warranty and support plan: pending decision by Andrew.
+
+## 8. Open decision for Andrew: abuse control on open sign-up (BUG-007)
+Not implemented in v0.1.1 because it needs setup in the Firebase console.
+- **Risk:** sign-up is open and the rules let an owner create unlimited classes, members, categories and sessions. A script could create accounts and writes until the Spark daily quota is used up, which would stop the real servants (availability, not data exposure). `solution-outline.md` says the config is "protected by rules + App Check", but no App Check exists in `src/`.
+- **Option A, App Check with reCAPTCHA (v3 or Enterprise):** register the web app in Firebase console > App Check, add the site key as an env var, initialise App Check in `src/lib/firebase.ts`, run in monitor mode first, then enforce for Firestore and Auth. Needs a CSP update (`script-src`, `connect-src`, `frame-src` for the Google reCAPTCHA hosts) and one dev task. Adds a Google script to the page (privacy note for section 6).
+- **Option B, quotas and alerts (no code):** set a Google Cloud budget alert and Firestore usage alerts, restrict the API key by HTTP referrer (TASK-013 item, confirm it is done), and watch the Firebase usage page. Cheap, but it only warns; it does not block abuse.
+- **Option C, accept the risk for now:** a single church and an unshared URL. Recommended minimum: Option B now, Option A before the URL is shared widely or before v0.2 ships.
+- Decision needed: A, B, C, or A+B. Record it in `docs/project-state.md` and, if A, as an ADR.
