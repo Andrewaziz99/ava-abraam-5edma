@@ -886,3 +886,263 @@ Fixes BUG-001 to BUG-012 as listed below; BUG-013 (iOS PDF) was already fixed an
 - Lint (`react-hooks`) on `use-unsaved-guard.ts` (refs read in handlers only) and on the `keyRef` effect in the attendance page.
 - Type check of `event.returnValue = ""` and of `shouldInterceptLinkClick(event, ...)` with a `MouseEvent`.
 - Next.js `pushState` / `popstate` behaviour of the sentinel entry in the real App Router (not tried).
+
+## TASK-016a · Data layer, read side (2026-12-10) · Lane B · Done (pending review/QA)
+
+No shell in this session: `lint`, `typecheck`, `npm test`, `npm run build` and the emulator were NOT run, nothing was tried in a browser. Code and tests were re-read only. Run the verify commands first (see "Check first").
+
+### What changed
+- New `src/lib/read-helpers.ts` (pure, no Firebase import): `readWithFallback(ops, { offline, timeoutMs? })`, `chooseReadSource`, `isConnectivityError`, `notOnDeviceError`, `cacheMissToNotOnDevice`, `sessionsByDateQuery`, `pickExistingSessions`, warm-up helpers (`addDays`, `warmUpRange`, `parseWarmedAt`, `isWarmDue`, `markWarmed`, constants `SERVER_READ_TIMEOUT_MS = 4000`, `WARM_UP_INTERVAL_MS`, `WARM_UP_DAYS = 90`, `WARMED_AT_KEY`).
+- New `src/lib/data/read.ts`: `readDocs(query)`, `readDoc(ref)`, `setOfflineProbe(fn | null)`, `isReadOffline()`. Offline (`navigator.onLine === false`, or the optional probe returns true) = `getDocsFromCache` / `getDocFromCache`; online = default read raced against 4 s, then the cache; a connectivity error (`unavailable`, `deadline-exceeded`) also falls back to the cache; `permission-denied` is rethrown unchanged (so "Class not found" still works online). `readDoc` turns a cache miss into an error with code `app/not-on-device`.
+- New `src/lib/data/warm-up.ts`: `warmUp(uid, { now? })` (see below).
+- `classes.ts` (`listClasses`, `getClass`), `members.ts` (`listMembers` + the sessions read of the delete cascade), `categories.ts` (`listCategories` + the sessions read of the delete cascade), `sessions.ts` (`getSessionMarks`, `listSessions`, `getExistingSessions`): reads now go through `readDocs` / `readDoc`. Write code is untouched (still `withWriteTimeout`, `saveSessions` with its 15 s race and offline pre-check, `confirmPendingSave`, `SAVE_TIMEOUT_MS`).
+- **Attendance load (CR-005):** `getExistingSessions(classId, uid, categoryIds, date)` is ONE query on `classes/{classId}/sessions`: `where ownerUid == uid` and `where date == date` (equality only). Result is still `categoryId -> Marks | null` (matched by doc id `{categoryId}_{date}`), so `buildGrid` is unchanged. **No index needed:** two equality filters are served by Firestore's automatic single-field indexes (merge join); `ownerUid ==` satisfies the `list` rule (`isOwner(resource.data)`). `firestore.indexes.json` and `firestore.rules` are unchanged. Not run against the emulator; if the emulator or production asks for an index (the error text contains a console link), tell the architect instead of adding one silently. An uncached date offline now yields all-null (empty grid, "no session") instead of an error; that is the accepted REQ-043 edge.
+- `confirmPendingSave(classId, uid, categoryIds, date)` gained `uid` only because it calls `getExistingSessions` (it is deleted in 016b).
+- `src/app/(app)/class/attendance/page.tsx`: the minimum to compile (the page now passes `uid` to `getExistingSessions` and `confirmPendingSave`; the load effect returns early without `uid` and has `uid` in its deps; `reconcileAfterTimeout` takes the uid as a parameter). TASK-016b owns the rest of that file.
+- **Not saved on this device:** `errors.ts` adds `NOT_ON_DEVICE_CODE = "app/not-on-device"`, ErrorKey `data.notOnDevice`, and `dataErrorKey` maps the code to it. New message key `data.notOnDevice` in `messages/en.json` and `ar.json` (new top-level namespace `data`, inserted before `common`, nothing reordered). The five pages that call `getClass` already render `dataErrorKey` results with Retry in their error state, so they show this notice instead of "Class not found" with no page change. Note `errors.ts` is also edited by TASK-021 and TASK-025: three small additions here (constant, union member, one `case`).
+- **Dashboard orphan fix:** `dropOrphanSessions(sessions, categoryIds)` in `src/lib/dashboard.ts`; the dashboard page applies it before `filterByCategories` (one expression in the `aggregated` memo, `categories` added to its deps, one import).
+
+### `warmUp` contract
+`warmUp(uid: string, options?: { now?: number }): Promise<WarmUpResult>` where `WarmUpResult = { skippedAll, classes, warmed, fresh, failed }`. Never rejects. Does nothing offline or without Firebase. Reads (default source, so the cache is filled): the classes of `uid`, then per class that is due: members, categories, sessions for the last 90 days (`ownerUid ==` + `date >=` + `date <=`, the existing `(ownerUid, date)` index; one range query per class). A class is due if never warmed or last warmed 12 h or more ago. State: `localStorage["5edma.warmedAt"]` = JSON map `{ [classId]: epochMs }`, written after each class succeeds. Concurrent calls share one run. Classes created later (offline or online) are warmed on the next call.
+
+**Wiring snippet for Lane A (not applied; the call site is in files owned by Lane A).** Call once the user is signed in AND the storage-ready gate (TASK-014) has passed, i.e. in the `AuthProvider` after `status` becomes `signed-in`, or in `(app)/layout.tsx` / `SyncProvider`:
+```ts
+import { warmUp } from "@/lib/data/warm-up";
+// inside an effect that depends on the signed-in uid and on "online":
+useEffect(() => {
+  if (!uid || !online) return;
+  void warmUp(uid);
+}, [uid, online]); // also re-runs when the connection returns; the 12 h gate per class stops repeat reads
+```
+Optional: `setOfflineProbe(() => syncState === "offline")` from `@/lib/data/read` so reads use the cache when the SDK knows it is offline even if `navigator.onLine` is true. Also: TASK-021's wipe must remove `localStorage["5edma.warmedAt"]` (and TASK-018 can read it for "Ready for offline").
+
+### Tests (written, not run)
+`tests/unit/read-helpers.test.ts` (new): source choice, 4 s fallback with fake timers, connectivity-error fallback, permission-denied rethrow, late-failure safety, cache-miss mapping, query shape (equality only), `pickExistingSessions`, warm-up helpers (date arithmetic across month/year/leap day, 12 h gate). `dashboard.test.ts`: `dropOrphanSessions`. `errors.test.ts`: the new code and key in both languages. `messages.test.ts` (existing) guards ar/en parity.
+
+### How to test manually (Andrew)
+Production build, `npm run build && npm start`, with the emulators or the real project, after TASK-014 (persistent cache) is in; reads can only be served offline when the persistent cache is on. With the old memory cache an offline reload shows nothing, which is expected.
+1. Log in online, wait a few seconds for the warm-up (Lane A wiring) or open each screen once. DevTools > Network > Offline, reload.
+2. Classes list, members, categories of a class load from the cache (no spinner longer than a moment).
+3. Attendance for a date you opened online: marks are shown. Attendance for a date never opened and outside the warmed 90 days: empty grid (no error, no 10 s wait per category).
+4. Dashboard for a range that was loaded online (default month, or the last 90 days): same numbers as online. Delete a category, then check an old session of it is not counted under "All categories".
+5. `/class?c=<a valid id of your class that is not cached>` offline: the notice "This is not saved on this device yet..." (not "Class not found"). Online with a foreign or invalid id: still "Class not found".
+6. Throttle to "Slow 3G / lie-fi" while Online: a screen answers within about 4 s from the cache instead of about 10 s.
+7. Network tab on the attendance page online: exactly one Firestore listen/query for the sessions of the date (not one per category).
+
+### Check first when the commands run
+- `npm run typecheck`: `readDocs`/`readDoc` generics (`Query<T>`, `DocumentReference<T>`); spreading the tuple `shape.path` into `collection(db, ...)` in `sessions.ts`; `winner.done` narrowing in `readWithFallback`.
+- `npm run lint`: no new effect-body `setState`; the attendance effect only gained an early return.
+- `npm test` for `read-helpers.test.ts` (fake timers, `advanceTimersByTimeAsync`).
+- Emulator: the two-equality sessions query returns without an index error.
+
+### Known limitations and follow-ups
+- Cascade reads (`deleteMember`, `deleteCategory`) now use `readDocs`: offline they see only cached sessions (ADR-002 section 3, accepted); online a read slower than 4 s falls back to the cache, which could miss uncached old sessions (rare; leftover marks are ignored by `aggregate`).
+- Empty states do not yet distinguish "never warmed" from "no data" (TASK-017, uses `warmedAt`). The "Showing data saved on this device" banner is TASK-017.
+- The connectivity probe from the sync layer is optional and not wired (Lane A).
+- Reads that issued a server request and then fell back to the cache after 4 s leave the server request running; its result still lands in the cache, which is useful.
+
+## TASK-014 (code part) + TASK-015 · Persistent cache, sync core (2026-12-10, Lane A)
+
+### Tracker interface (FIXED, published first so Lane B can code TASK-016b against it)
+Single import point: `src/lib/sync/index.ts` (`import { track, useSync, ... } from "@/lib/sync"`). Data-layer files import ONLY `track` (and `newChangeId` if wanted); they never import React.
+
+```ts
+export type ChangeMeta = {
+  id?: string;     // logical change id; omit to get a generated one. Same id twice = one entry.
+  kind: string;    // free string, suggested: "attendance" | "member.add" | "member.rename" | "member.delete" |
+                   //   "category.add" | "category.rename" | "category.delete" | "class.create"
+  label: string;   // short, already localized text for the failed-changes list (e.g. the member name). Cut to 80 chars.
+};
+
+/** Register a write that was started but is NOT awaited by the UI. Returns at once (void), never throws,
+ *  and handles the promise's rejection itself (no unhandled rejection). Safe on the server (in-memory, no-op use). */
+export function track(meta: ChangeMeta, promise: Promise<unknown>, retry?: () => Promise<unknown>): void;
+//   - adds a journal entry (localStorage `5edma.journal`) and pending count N+1 immediately;
+//   - promise resolves  -> entry removed, dataVersion + 1;
+//   - promise rejects   -> entry moved to the failed list { code, ... }, dataVersion + 1 (the SDK already rolled the local view back);
+//   - `retry` (optional, in-memory only): a function that performs the same write again; enables Retry in the UI.
+export function newChangeId(): string;
+
+// React (client components; works with or without the provider, the provider only runs the side effects):
+export type SyncStatus = "online" | "offline" | "pending" | "synced" | "error"; // priority: error > offline > pending > synced > online
+export function useSync(): {
+  status: SyncStatus;
+  online: boolean;                        // browser online AND the SDK sentinel is not stuck on the cache
+  pending: number;                        // N unacknowledged logical changes
+  pendingChanges: readonly JournalEntry[]; // { id, kind, label, at }
+  failed: readonly FailedEntry[];         // { id, kind, label, at, failedAt, code }  (code = Firestore error code, e.g. "permission-denied")
+  dataVersion: number;                    // use as an effect dependency to refetch after ack / rollback / reconnect
+  lastSyncedAt: number | null;            // ms epoch of the last time N went back to 0 (memory only)
+  canRetry(id: string): boolean;          // true only for failed entries of THIS session that were tracked with `retry`
+  retry(id: string): boolean;
+  discard(id: string): void;              // drops the failed entry and bumps dataVersion
+  syncNow(): void;                        // waitForPendingWrites now
+};
+export function failureReasonKey(code: string): "sync.reason.denied" | "sync.reason.missing" | "sync.reason.network" | "sync.reason.unknown";
+export function clearSyncState(): void;   // journal + failed list + flags; for logout / uid change (TASK-021). Call it BEFORE terminate(db).
+export function SyncProvider({ children }): JSX.Element; // mounted once in (app)/layout.tsx
+```
+Rules for the data layer (016b): build the ref with a client-generated id, start the write, call `track(...)` with the un-awaited promise, return. One logical change = one `track` call (a multi-category attendance batch = one call; a delete cascade = one call wrapping `Promise.all`/sequence of its batches). Do not await the promise for UI. `track` does not need the uid.
+
+### Status and honesty note
+No shell and no git in this session. NOT run: `npm install`, lint, typecheck, tests, build, rules tests, audit, nothing in a browser. Everything below was written and re-read only; the new unit tests have never been executed. Run the checks in "First commands to run" before anything else. TASK-014 is **code part only**: the baseline and both spikes are still open for Andrew (checklist below). TASK-014 and TASK-015 are therefore marked "Code done (unverified)", not Done.
+
+### What changed (TASK-014 code part)
+- `src/lib/firebase.ts`: Firestore now uses `persistentLocalCache({ tabManager: persistentMultipleTabManager() })`; `memoryLocalCache()` when the IndexedDB probe fails (or when the persistent init throws on a fresh app). New exports: `prepareFirebase()` (async, idempotent, browser only, never rejects: runs the wipe hook then the probe), `persistenceMode()`, `isPersistent()`, `requestPersistentStorage()` (`navigator.storage.persist()` once, answer ignored), `WIPE_FLAG_KEY` (`5edma.wipe`, finished in TASK-021; `runPendingWipe()` is an empty hook). `getFirebase()` now returns `null` (and starts `prepareFirebase()`) if called before the probe finished; emulator wiring unchanged.
+- `src/lib/storage-probe.ts` (new): `probeIndexedDb(factory, timeoutMs = 3000)`: opens a throwaway DB `5edma-probe`, writes one value, deletes it; false on missing IndexedDB, errors, blocked, abort, timeout.
+- `src/lib/auth-context.tsx`: `AuthProvider` awaits `prepareFirebase()` before the first `getFirebase()` and stays `loading` meanwhile (the only early caller; grep of `src/` shows all other callers run after `signed-in`). This file belongs to TASK-021 in the ownership table; the edit here is only the gate that TASK-014 asks for.
+- `src/components/PersistenceNotice.tsx` (new, NFR-008) + `sync.noPersistence` in `messages/en.json` / `ar.json`; mounted in `(app)/layout.tsx` under the header.
+
+### What changed (TASK-015)
+- `src/lib/sync/journal.ts` (pure): `parseJournal` (tolerant of null, broken JSON, wrong version/shape, bad entries, duplicates, caps 500/50), `serializeJournal`, `applyDelta`, `makeEntry`, `toFailed`. Key `5edma.journal`, value `{ v: 1, pending: [...], failed: [...] }`.
+- `src/lib/sync/status.ts` (pure): `deriveStatus`, `isOnline`, `failureReasonKey` (keys `sync.reason.denied|missing|network|unknown`, added to both message files).
+- `src/lib/sync/flusher.ts` (pure): `createFlusher(wait, onSettled)`: one `waitForPendingWrites()` at a time, re-run once if triggered meanwhile.
+- `src/lib/sync/tracker.ts`: `SyncTracker` class (store for `useSyncExternalStore`), singleton via `getSyncTracker()`, `track`, `clearSyncState`, `newChangeId`. Created lazily, nothing at import time.
+- `src/lib/sync/use-sync.ts` (`useSync`), `provider.tsx` (`SyncProvider`), `index.ts` (single import point).
+- `src/app/(app)/layout.tsx`: `SyncProvider` wraps header + main inside `AuthGuard`; plus the `PersistenceNotice` line.
+- Tests (new, in `tests/unit/`): `sync-journal`, `sync-status`, `sync-flusher`, `sync-tracker`, `storage-probe`.
+
+### How the pieces behave (for reviewers and Lane B)
+- **Counter / failed list / dataVersion:** `track` adds an entry (N+1) at once. Resolve: entry removed, `dataVersion + 1`. Reject: entry moved to `failed` with the Firestore error `code`, `dataVersion + 1`. `retry` (optional 3rd argument) is kept in memory only, so after a reload a failed entry can only be discarded. `discard` bumps `dataVersion`. On reconnect `onSnapshotsInSync` bumps it once (only if the connection had been lost). Pages that refetch on `dataVersion` must not clobber a dirty attendance grid (016b/017 decide).
+- **Journal across tabs and reloads:** every change is applied as a delta on top of what is currently in localStorage, so two tabs do not erase each other; the `storage` event reloads it. After a reload, entries this page did not start are "orphans"; when a `waitForPendingWrites()` that STARTED after they were queued resolves, they are cleared (the ADR gap: a write dropped by the server after a restart is not reported, accepted by Andrew). In multi-tab use another tab's live entry can be cleared by this tab's wait: only the indicator is affected, not the SDK queue.
+- **Status derivation:** `error > offline > pending > synced > online`. `synced` is a 3 s flash after N goes back to 0 (kept in the tracker, not in React, to avoid effect-driven state). `online = navigator.onLine && sentinel is not stuck on cache`; the sentinel is an `onSnapshot` on `classes` where `ownerUid == uid` with `includeMetadataChanges`, `fromCache` for 3 s means "SDK not connected". Unknown (before the first snapshot) counts as online, so there is no "offline" flash at start.
+- **Flush triggers:** mount, after each newly tracked write, `online`, `focus`, `visibilitychange` to visible, `syncNow()`.
+- **For TASK-021 (logout):** call `clearSyncState()` BEFORE `terminate(db)`: rejections caused by termination are ignored only after the tracker's generation changed. `5edma.warmedAt` and `5edma.lastUid` are not touched by `clearSyncState()` (not mine; the warm-up code and 021 clear them).
+- **For TASK-018 (UI):** everything you need is in `useSync()`; reason text = `t(failureReasonKey(code))` with the root translator, same style as `errors.ts`. Status strip not built here.
+- Importing: data-layer code imports `track` from `@/lib/sync`. In node unit tests that must not load React/Firebase, import `@/lib/sync/tracker` directly.
+
+### First commands to run (Andrew)
+`npm install`, `npm run lint`, `npm run typecheck`, `npm test` (watch `tests/unit/sync-*.test.ts`, `storage-probe.test.ts`, `messages.test.ts`), `npm run build`. Things most likely to need a fix: `react-hooks` lint on `provider.tsx` (effects only call store methods, no `setState`), `let timer` in `storage-probe.ts`, TS on the fake factory in `storage-probe.test.ts`, unused-import warnings.
+
+### Manual checklist for Andrew: TASK-014 baseline and spikes (could not be done here)
+**Baseline (about 2 h; tell Lane B when green):** in `D:\WORK\Agency\5edma`: `npm install`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:rules` (emulator running), `npm run build`, `npm audit --omit=dev --audit-level=high`. Fix only what blocks the build; log everything else as bugs (BUG-012 stays open: record the result).
+
+**Cache switch check (needs `npm run build` + `npm start`, or `npm run dev` for a first look):**
+1. Log in online, open the classes list. DevTools > Application > IndexedDB: a `firestore/...` database must exist. GO: it exists and has data after the list loaded. NO-GO: absent means the persistent cache is not active; look for a console error and check `persistenceMode()`.
+2. Firefox private window (or Chrome with site data blocked, or Safari private): the red notice "Offline use is unavailable on this browser..." (and the Arabic text after the language switch) must appear under the header, and the app must otherwise work online. NFR-008 acceptance.
+3. Open the app in two tabs at once (multi-tab): both load the classes list, no console error such as "Failed to obtain exclusive access". NO-GO for multi-tab: tell the architect (fallback is the single-tab manager, ADR-002 §1).
+4. Firebase console emulator mode (`NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true`) still connects.
+5. Reload with Network = Offline shows the classes list: only possible after TASK-020 (the v0.1.1 worker serves `/offline.html` only). Until then test offline WITHOUT reloading (log in online, then switch DevTools to Offline and navigate inside the app).
+
+**Spike A (data) with a scratch page.** Paste this as `src/app/(app)/spike/page.tsx`, run on a production build, use it, then DELETE the file (do not commit). Replace nothing: it uses your first class.
+```tsx
+"use client";
+import { collection, doc, getDoc, getDocFromCache, getDocs, getDocsFromCache, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { useAuth } from "@/lib/auth-context";
+import { getFirebase } from "@/lib/firebase";
+import { track } from "@/lib/sync";
+
+export default function Spike() {
+  const auth = useAuth();
+  if (auth.status !== "signed-in") return null;
+  const uid = auth.user.uid;
+  const db = getFirebase()!.db;
+  const log = (...a: unknown[]) => console.log("[spike]", ...a);
+  const firstClass = async () => (await getDocs(query(collection(db, "classes"), where("ownerUid", "==", uid)))).docs[0].id;
+  return (
+    <div className="space-y-2">
+      <button onClick={async () => log("cache classes", (await getDocsFromCache(query(collection(db, "classes"), where("ownerUid", "==", uid)))).size)}>read classes from cache</button>
+      <button onClick={async () => { const c = await firstClass(); const ref = doc(collection(db, "classes", c, "members")); track({ kind: "spike", label: "spike" }, setDoc(ref, { name: "spike", ownerUid: uid, createdAt: serverTimestamp() })); log("queued", ref.id); }}>queue a member write</button>
+      <button onClick={async () => { const c = await firstClass(); try { await getDocFromCache(doc(db, "classes", c, "members", "zzzzzzzzzzzzzzzzzzzz")); } catch (e) { log("uncached getDocFromCache ->", (e as { code?: string }).code); } }}>getDocFromCache of an uncached doc</button>
+      <button onClick={async () => { const c = await firstClass(); const t0 = performance.now(); const r = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => getDoc(doc(db, "classes", c, "sessions", `none${i}`)))); log("10 parallel getDoc ms", Math.round(performance.now() - t0), r.map((x) => x.status === "rejected" ? (x.reason as { code?: string }).code : "ok").join(",")); }}>10 parallel getDoc (uncached)</button>
+    </div>
+  );
+}
+```
+Steps and meaning:
+- A1 Online, click "read classes from cache": prints the class count (> 0). Then Network = Offline, click again: same count. GO: both work. NO-GO: error or 0 (cache not holding data).
+- A2 Network = Offline, click "queue a member write", then check `localStorage["5edma.journal"]` (one entry) and that the call returned at once. Reload (only after TASK-020; otherwise close and reopen the tab if the HTML is still available, or skip to the next step with the emulator running): the journal still has the entry. Network = Online: within a few seconds the entry disappears from `localStorage["5edma.journal"]` and the member `spike` exists in Firestore (delete it afterwards in the Members screen). GO: sent after reconnect and the journal empties. NO-GO: write lost after reload (then the persistent queue is not active; stop and tell the architect).
+- A3 Offline, click "getDocFromCache of an uncached doc": expect code `unavailable` (ADR-002 §1). Any other behaviour: write it down.
+- A4 "10 parallel getDoc (uncached)": run once Offline-in-DevTools while the page was loaded online (SDK believes online for a while = lie-fi) and once after the SDK noticed it is offline (wait about 10 s, or reload offline). Record the milliseconds and codes. Expected: up to about 10 s on the first run, then immediate `unavailable` rejections. This number decides how aggressive TASK-016a's 4 s fallback must be and confirms the "replace with one query" decision.
+
+**Spike B (shell; decides option D vs Serwist).** `npm run build && npm start`, Chromium, DevTools Network (Disable cache on), site data cleared first. The 8 documents: `/login`, `/signup`, `/classes`, `/class`, `/class/members`, `/class/categories`, `/class/attendance`, `/class/dashboard`.
+1. Save each document's HTML (`curl.exe -s http://localhost:3000/classes -o classes.html`, etc.). Extract every `/_next/static/...` URL with `Select-String -Pattern '/_next/static/[^"'' )\\]+' -AllMatches` plus `static/(chunks|css|media)/...` strings. Then navigate the app in the browser across the 8 screens (each by a hard load) and compare with the Network tab list of `/_next/static` requests. GO: every file the browser loaded is found by the scan of the HTML. NO-GO (go to Serwist, +3 h, tell the architect): a chunk loaded by a page is missing from the scan.
+2. Open the CSS files found in step 1: the Cairo font files appear as `url(/_next/static/media/....woff2)` inside the CSS, not in the HTML. GO: scanning CSS for `url(...)` finds every `.woff2` the Network tab shows. NO-GO: any font missing.
+3. `curl.exe -s -D - -o NUL http://localhost:3000/`: expect `307` with `location: /classes` (never stored; the worker answers it with the cached `/classes`).
+4. `curl.exe -s -D - -o NUL http://localhost:3000/classes`: note the `Vary:` header (expect `rsc, next-router-state-tree, next-router-prefetch, ...`). Record it: the worker must match with `ignoreVary: true`.
+5. In the saved HTML search for a class name or your email: must find nothing (no user data). Check `<html lang dir>` against the `NEXT_LOCALE` cookie: set the cookie to `ar` and to `en` and re-fetch with `curl.exe -H "Cookie: NEXT_LOCALE=ar"`.
+6. Sum the sizes of the 8 HTML files + all JS/CSS/font files from steps 1 and 2 (Network tab "transferred" or file sizes). Record KB. Flag if above about 3 MB.
+7. List `/_next/static` chunks that appear in the Network tab only when you click "Export PDF" on the dashboard (iOS or standalone path): `html2canvas`, `jspdf`. They are not in any HTML (feeds D4: confirms they need the optional TASK-026).
+8. After TASK-020 only: with the worker installed, Network = Offline, click a link between screens: the page must load (soft navigation falls back to a hard load served from the cache).
+Record in the dev-log: each result, the sizes, the Vary line, and "Option D: GO / NO-GO".
+
+### Known limitations / follow-ups
+- Not run, see the honesty note. The sentinel timing (3 s grace) and the 3 s "synced" flash are guesses to tune in the device pass (TASK-023).
+- A persistent-cache init failure that happens later and asynchronously (inside the SDK, after the probe passed) is not detected; the notice only covers the probe result. Add if the device pass finds a browser where the probe passes but the cache fails.
+- `runPendingWipe()` is an empty hook (TASK-021 fills it).
+- If `getFirebase()` is called before `prepareFirebase()` resolved it returns `null` (data modules would throw `app/config-missing`). Safe today because pages render only after `signed-in`; a future early caller must `await prepareFirebase()`.
+- `auth.ts`, `AppHeader.tsx` and the `err.*` keys are untouched; the temporary guard (`write-timeout.ts`, `use-online.ts`, `OfflineNotice.tsx`) is untouched (TASK-025).
+
+## TASK-018 · Sync status strip + details sheet (2026-12-10, Lane A) · Done (pending review/QA), UNVERIFIED
+
+**Honesty note:** written without a shell. Lint, typecheck, tests and build were NOT run; nothing was looked at in a browser. Typed next-intl keys and ICU plural messages are the most likely places for a typecheck or runtime complaint.
+
+### What changed
+- `src/lib/sync-view.ts` (new, pure): `stripModel(status, pending, failed)` (icon, label key, tone, actionable, live channel), `showIosHint(ios, standalone)`, `formatChangeTime(at)` (`DD/MM/YYYY HH:mm`, Cairo time, Western digits, `""` for bad input; no `Date.now()`), `groupChanges(pending, failed, maxRows = 20)` (pending oldest first, failed newest first, capped with a hidden count), `entryLabel`.
+- `src/components/SyncStatusStrip.tsx` (new): sticky `top-14 z-10` under the header, `print:hidden`. Quiet states (online, "All changes synced") are a 28 px text line. Offline / "N changes waiting" / "Sync problem (N)" are one full-width button (`min-h-11`, 44 px) with a "Details" label that opens the sheet. Icon + text always (never colour only). Announcements: two always-mounted visually hidden regions (`role="status" aria-live="polite"` and `role="alert"`); the visible strip is not itself live, so it is not read twice. On iPhone Safari not installed the strip is a button in every state (so the D6 hint is reachable).
+- `src/components/SyncDetailsDialog.tsx` (new): native `<dialog>` (same pattern as the install steps dialog; backdrop tap and Esc close). Failed list (label, reason via `t(failureReasonKey(code))`, time, Retry only when `canRetry`, Discard), pending list (label, time), last-synced line, Sync now (disabled while offline, with a hint), the D6 hint (iOS and not standalone only, using the existing `isIos`/`isStandalone`). Discard goes through `ConfirmDialog` (destructive) because it reverts the local change.
+- `src/app/(app)/layout.tsx`: mounts `<SyncStatusStrip />` after `<AppHeader />` inside `SyncProvider`. Nothing else changed there.
+- `messages/en.json`, `messages/ar.json`: new keys under `sync.strip.*`, `sync.details.*`, `sync.discard.*` (ar plurals with one/two/few/many/other; counts use `{count}`, not `#`, so digits stay Western). `common.retry` / `common.close` are reused.
+- `tests/unit/sync-view.test.ts` (new).
+- `InstallButton.tsx`: NOT changed. The strip is at the top; the install button is fixed at the bottom end (`bottom-[calc(6rem+...)]`), the Save bar is at the bottom, so they cannot overlap. No offset needed.
+- Not touched: `src/lib/data/*`, page write code, `sw.js`, `AppHeader.tsx`, `src/lib/sync/*`.
+
+### Decisions to review
+- The strip grows from 28 px to 44 px when something needs attention (so the button meets the 44 px rule). The page content below moves by 16 px in that moment.
+- "Online" is always shown as a quiet line (REQ-039 says persistent on every page); if Andrew prefers it hidden, make `online` return null in `SyncStatusStrip`.
+- Retry is only offered while the page that started the write is alive (tracker rule); after a reload a failed entry can only be discarded.
+- The sheet shows at most 20 rows per list, then "and N more".
+
+### How to test manually (Andrew)
+1. 360 px, Arabic then English: strip sits right under the header, no horizontal scroll, text wraps, no overlap with the header, the install button (bottom end) or the attendance Save bar. Dashboard Print/PDF preview: strip absent.
+2. Online and idle: quiet "Online" line. DevTools Offline: "Offline" within a few seconds (sentinel grace is 3 s).
+3. Offline, add a member / save attendance (after TASK-016b): "Offline · N changes saved on this device", count follows. Tap the strip: the sheet lists them with times. "Sync now" is disabled and the hint shows.
+4. Back online: "N changes waiting" then "All changes synced" for about 3 s, then quiet "Online".
+5. Failed entry (emulator: change rules to deny, or write into a deleted class): red strip "Sync problem (1)", sheet lists the label, the reason and the time. Retry (only in the same session) re-queues; Discard asks for confirmation, then removes it and the page refetches.
+6. iPhone Safari NOT installed: the strip shows "Details" even when online, the sheet has the 7-day hint. Installed (standalone) and Android/desktop: no hint.
+7. Screen reader (TalkBack / VoiceOver): going offline and back online is announced politely; a rejected change is announced as an alert. Tab through: strip button, sheet buttons all show the focus ring; Esc closes the sheet.
+
+### Follow-ups
+- Add the strip as a new SCR to `docs/03-design/design-spec.md` (design review by Andrew is part of the task).
+- "Last synced" depends on `lastSyncedAt` from the tracker; if it stays empty in practice, check the tracker, not the UI.
+
+## TASK-016b · Data layer, write side (2026-12-10, Lane B) · CODE DONE, UNVERIFIED
+
+**Honesty note:** no shell. `npm run lint`, `typecheck`, `npm test`, `npm run build` and the emulator were NOT run; nothing was tried in a browser. Everything below was checked by reading only. An earlier run of this task was killed half-way; this entry replaces any account of it.
+
+### What was found half-done (audit of the tree)
+- Data layer (`classes.ts`, `members.ts`, `categories.ts`, `sessions.ts`) and `src/lib/write-plan.ts` were already migrated and consistent with the tracker interface (`track(changeMeta(...), promise, retry)`); re-read, no change needed. `saveSessions` returns `void`, `createClass` returns the id, `addMember`/`addCategory` return the item, renames return the stored name, `deleteMember`/`deleteCategory(classId, uid, id, name)` await only the cached read of the cascade.
+- `classes/page.tsx` and `CreateClassDialog.tsx`: already migrated (no guard, `useSync().dataVersion`, class opens at once). `class/members/page.tsx`: already migrated and the broken `OfflineNotice` use was already gone when I read it.
+- `class/categories/page.tsx`: NOT migrated: still `useOnline()`, `<OfflineNotice />`, `disabled={!online}`, `await` on writes, `err.offline`, old `deleteCategory` call without the name (type error), `useSync`/`sameItems` imported but unused (lint).
+- `class/attendance/page.tsx`: NOT migrated: still imported the deleted `confirmPendingSave`, `SAVE_UNCONFIRMED_CODE`, awaited `saveSessions`, `reconcileAfterTimeout`, `keyRef`, `saving`, a stray `;;`. It would not have compiled.
+- `errors.ts` still exported `SAVE_UNCONFIRMED_CODE`; `errors.test.ts` still asserted it.
+
+### What changed
+- `src/app/(app)/class/categories/page.tsx`: same pattern as the members page. Synchronous add/rename (client-generated id, optimistic list update, focus kept), delete awaits only the cascade read and passes the name for the journal label; refetch on `dataVersion` keeps the same state object when the list did not change (`sameItems`) and keeps the list on screen if a background refetch fails; guard removed (`useOnline`, `OfflineNotice`, `disabled`, `err.offline` toast, `adding`/`renaming` state). Duplicate-name check still runs against the loaded (cached) list.
+- `src/app/(app)/class/attendance/page.tsx`: `onSave` is synchronous: `saveSessions` (one atomic batch for categories with a tick or an existing session) then at once: baseline = saved grid (grid clean), `existing` merged, toast `att.saveOk` online or the new `att.savedOffline` offline. Removed the `saving` state and its disabling, the 15 s flow, `reconcileAfterTimeout`, `keyRef`. The sessions lookup and the members/categories lookup now also depend on `dataVersion`. **A dirty grid is never overwritten by a refetch** (`dirtyRef`: a refetch of the same date/key only updates `existing`); a read that started before a local save is dropped (`saveSeqRef`); a failed background refetch keeps the grid. A new date or retry still replaces the grid (the date change already asks to discard).
+- `src/lib/errors.ts`: removed `SAVE_UNCONFIRMED_CODE` and its `case` (nothing uses it). `err.offline` stays in `ErrorKey` (the dead `OfflineNotice` still types against it; TASK-025).
+- `messages/en.json`, `messages/ar.json`: new `att.savedOffline` (both languages). Unused keys left on purpose (TASK-025): `err.offline`, `att.saveUnconfirmed`, `att.saving`.
+- Tests: new `tests/unit/write-plan.test.ts` (change meta incl. whitespace/emoji/Arabic/length cut, `invalidInput`, `planSessionSave` shape/order/validation/limits/no mutation, `hasMarkFor`, `withMarkFor`, cascade chunking 1000 -> 450/450/100, `sameItems`). `errors.test.ts`: removed the `SAVE_UNCONFIRMED_CODE` import and test. `attendance.test.ts` (grid, `sessionsToWrite`) and `batch.test.ts` already cover the pure parts and needed no change. Client-generated Firestore ids (`doc(collection(...))`) need the SDK, so they are not unit-tested (emulator test in TASK-022).
+
+### Files to delete by hand (no shell here), together
+`src/lib/write-timeout.ts`, `tests/unit/write-timeout.test.ts` (delete BOTH; the test still imports the module, so deleting only the module breaks `npm test`), `src/lib/use-online.ts`, `src/components/OfflineNotice.tsx`. Nothing in `src/` imports any of them any more (grep clean for `withWriteTimeout`, `isOffline`, `useOnline`, `OfflineNotice`, `SAVE_TIMEOUT_MS`, `SAVE_UNCONFIRMED`, `confirmPendingSave`). Until then they compile and are harmless dead code. TASK-025 then also drops the unused message keys and `err.offline`.
+
+### Check first when the commands run
+- Typecheck: `useSync()` destructuring (`online`, `dataVersion`) in the three pages; `track(meta, write(), write)` retry type; `next-intl` typed key `att.savedOffline` (`t(online ? "att.saveOk" : "att.savedOffline")` is a union of two literals).
+- Lint: `react-hooks` on the attendance page (refs only read/written in effects and promise callbacks; no `setState` in an effect body); no unused imports (`Grid`, `Marks`, `useRef` are used).
+- Behaviour: after Save the grid is clean at once and the Save bar still shows (it stays enabled, same as before).
+
+### How to test manually (Andrew), production build (`npm run build && npm start`), with the real project or emulators
+1. Log in online and open each screen once (or wait for the warm-up). DevTools > Network > Offline. Do NOT reload yet (the offline app shell is TASK-020).
+2. Create a class: the dialog closes and the new class opens at once; the strip shows "Offline · 1 change saved on this device". Add a member, add a category, rename both, save attendance (tick a few, Save): toast "Saved on this device..." and the grid is clean (leaving the screen shows no discard prompt). Delete a member offline: it disappears at once and counts as ONE change.
+3. Strip count rises with each action; tap it to see the list of changes.
+4. Reload only if the shell is cached (after TASK-020); otherwise go online first. Network back to Online: the count falls to 0, "All changes synced" flashes.
+5. Firebase console: the class, member, category and the session docs `{categoryId}_{date}` exist with the right marks; the deleted member is gone and its marks removed from the sessions that were cached.
+6. Rejected write: with the emulator, change rules to deny writes to members, add a member online: the member shows, then disappears after the server answer; the strip turns red "Sync problem (1)" and the failed list shows it with a reason; Discard works.
+7. Attendance dirty-grid check: tick a box (not saved), then trigger a sync event (e.g. add a member in another tab, or toggle Offline/Online): the ticked box stays ticked.
+8. Duplicate category name offline is still refused (against the cached list); an empty or 81-char member name is refused.
+
+### Open risks
+- Unrun code (see the honesty note); the `dataVersion` refetch interplay on the attendance page (dirty guard, save sequence) is the most intricate part and has no automated test (needs component tests, TASK-022).
+- A member added offline while the attendance page is open on a dirty grid: the new member's cells are missing in `grid` and read as unchecked; `sessionsToWrite` handles that, but check on a device.
+- Cascade deletes offline only see cached sessions (accepted, ADR-002 section 3).

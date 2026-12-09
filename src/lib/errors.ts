@@ -12,16 +12,17 @@ export type ErrorKey =
   | "err.offline"
   | "err.unknown"
   | "err.config.body"
+  | "data.notOnDevice"
   | "class.notFound";
 
 /** Thrown by our own auth helpers when the Firebase env vars are missing. */
 export const CONFIG_MISSING_CODE = "app/config-missing";
 
 /**
- * Thrown by `saveSessions` when the answer did not arrive in time while the browser still claimed to be online
- * (BUG-004): the batch may still be committed later, so the UI must not claim "not saved".
+ * Thrown by the cache-aware reads (TASK-016a) when a document or class is not in the device cache and the server
+ * cannot be reached. Pages show `data.notOnDevice`, never "Class not found".
  */
-export const SAVE_UNCONFIRMED_CODE = "app/save-unconfirmed";
+export const NOT_ON_DEVICE_CODE = "app/not-on-device";
 
 /** Extracts a string `code` from a FirebaseError-like value, or "" for anything else. */
 export function errorCode(error: unknown): string {
@@ -75,12 +76,13 @@ export function authErrorKey(error: unknown, mode: "login" | "signup"): ErrorKey
 /** Firestore errors: a class that is missing or not yours looks the same (US-005). */
 export function dataErrorKey(error: unknown): ErrorKey {
   switch (errorCode(error)) {
+    case NOT_ON_DEVICE_CODE:
+      return "data.notOnDevice";
     case "permission-denied":
     case "not-found":
       return "class.notFound";
     case "unavailable":
     case "deadline-exceeded":
-    case SAVE_UNCONFIRMED_CODE:
       return "err.network";
     default:
       return "err.unknown";

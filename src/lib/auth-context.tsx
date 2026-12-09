@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { getFirebase, isFirebaseConfigured, missingFirebaseEnv } from "./firebase";
+import { getFirebase, isFirebaseConfigured, missingFirebaseEnv, prepareFirebase } from "./firebase";
 
 export type AuthState =
   | { status: "loading" }
@@ -24,18 +24,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    const fb = getFirebase();
-    if (!fb) {
+    if (!isFirebaseConfigured) {
       if (process.env.NODE_ENV !== "production") {
         console.error(`Firebase config missing: ${missingFirebaseEnv.join(", ")} (see .env.example)`);
       }
       return;
     }
-    return onAuthStateChanged(
-      fb.auth,
-      (user) => setState(user ? { status: "signed-in", user } : { status: "signed-out" }),
-      () => setState({ status: "signed-out" }),
-    );
+    // Storage-ready gate (ADR-002 §1): the cache type is chosen by an async probe, so nothing else may touch
+    // Firestore before it finished. We stay in `loading` until then; pages render only after `signed-in`.
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void prepareFirebase().then(() => {
+      if (cancelled) return;
+      const fb = getFirebase();
+      if (!fb) {
+        setState({ status: "config-missing" });
+        return;
+      }
+      unsubscribe = onAuthStateChanged(
+        fb.auth,
+        (user) => setState(user ? { status: "signed-in", user } : { status: "signed-out" }),
+        () => setState({ status: "signed-out" }),
+      );
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
   return <AuthContext.Provider value={state}>{children}</AuthContext.Provider>;

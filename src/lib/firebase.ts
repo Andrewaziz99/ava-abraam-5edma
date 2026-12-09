@@ -1,4 +1,4 @@
-// Firebase client init (architecture §2 "Auth init", ADR-001). Browser only, and lazy:
+// Firebase client init (architecture §2 "Auth init", ADR-001, ADR-002 §1). Browser only, and lazy:
 // nothing runs at import time, so the app builds and renders with empty env vars.
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
@@ -13,11 +13,20 @@ import {
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   type Firestore,
 } from "firebase/firestore";
 import { readFirebaseConfig } from "./firebase-config";
+import { probeIndexedDb } from "./storage-probe";
 
 export type Firebase = { app: FirebaseApp; auth: Auth; db: Firestore };
+
+/** "persistent" = IndexedDB cache (offline-first); "memory" = fallback when IndexedDB is unusable (NFR-008). */
+export type PersistenceMode = "persistent" | "memory";
+
+/** localStorage flag set while a logout wipe is running; finished at startup if it did not complete (TASK-021). */
+export const WIPE_FLAG_KEY = "5edma.wipe";
 
 // Literal property reads so Next.js can inline the values at build time.
 const result = readFirebaseConfig({
@@ -34,14 +43,83 @@ export const missingFirebaseEnv: readonly string[] = result.ok ? [] : result.mis
 export const isFirebaseConfigured = result.ok;
 
 let instance: Firebase | null = null;
+let mode: PersistenceMode | null = null;
+let preparing: Promise<void> | null = null;
+
+/** The cache in use, or null before `prepareFirebase()` finished (or on the server). */
+export function persistenceMode(): PersistenceMode | null {
+  return mode;
+}
+
+/** True when the Firestore cache lives in IndexedDB (offline use works). False on the memory fallback. */
+export function isPersistent(): boolean {
+  return mode === "persistent";
+}
 
 /**
- * Returns the Firebase services, or null when the config is missing or when called on the server.
+ * Startup hook of the "storage ready" gate (TASK-014 skeleton, finished in TASK-021): if `5edma.wipe` is still set
+ * from an interrupted logout, the wipe must run here, before the first Firestore instance exists. Nothing to do yet.
+ */
+async function runPendingWipe(): Promise<void> {
+  // TASK-021: if (localStorage.getItem(WIPE_FLAG_KEY)) { clear IndexedDB persistence, clear journal, remove flag }
+}
+
+/**
+ * Async startup work that must finish before the first `getFirebase()`: the pending-wipe hook and the IndexedDB
+ * probe that picks the cache type. Idempotent, browser only, never rejects. `AuthProvider` is the only early
+ * caller and keeps `status: "loading"` until this resolves, so pages never see a half-ready Firebase.
+ */
+export function prepareFirebase(): Promise<void> {
+  if (typeof window === "undefined" || !result.ok) return Promise.resolve();
+  if (!preparing) {
+    preparing = (async () => {
+      try {
+        await runPendingWipe();
+      } catch {
+        // a failed wipe keeps its flag and is retried on the next start
+      }
+      const usable = await probeIndexedDb(window.indexedDB).catch(() => false);
+      mode = usable ? "persistent" : "memory";
+    })();
+  }
+  return preparing;
+}
+
+function createFirestore(app: FirebaseApp, fresh: boolean): Firestore {
+  if (mode === "persistent") {
+    try {
+      // Multi-tab: the installed PWA window and a browser tab share one origin (ADR-002 §1).
+      return initializeFirestore(app, {
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      });
+    } catch {
+      // Fast Refresh: Firestore already exists with these options. Otherwise the cache could not start.
+      if (!fresh) return getFirestore(app);
+      mode = "memory";
+    }
+  }
+  try {
+    return initializeFirestore(app, { localCache: memoryLocalCache() });
+  } catch {
+    return getFirestore(app);
+  }
+}
+
+/**
+ * Returns the Firebase services, or null when the config is missing, when called on the server, or before
+ * `prepareFirebase()` has finished (in that case it starts it; call again after it resolves).
  * Call from effects and event handlers only.
  */
 export function getFirebase(): Firebase | null {
   if (!result.ok || typeof window === "undefined") return null;
   if (instance) return instance;
+  if (mode === null) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("getFirebase() called before prepareFirebase() finished; only AuthProvider may call it early.");
+    }
+    void prepareFirebase();
+    return null;
+  }
 
   const fresh = getApps().length === 0;
   const app = fresh ? initializeApp(result.config) : getApp();
@@ -55,13 +133,7 @@ export function getFirebase(): Firebase | null {
     auth = getAuth(app);
   }
 
-  // Memory-only cache: no IndexedDB, so nothing survives logout or a reload (US-003).
-  let db: Firestore;
-  try {
-    db = initializeFirestore(app, { localCache: memoryLocalCache() });
-  } catch {
-    db = getFirestore(app);
-  }
+  const db = createFirestore(app, fresh);
 
   if (fresh && result.useEmulators) {
     connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
@@ -70,4 +142,17 @@ export function getFirebase(): Firebase | null {
 
   instance = { app, auth, db };
   return instance;
+}
+
+let persistAsked = false;
+
+/** Asks the browser not to evict our storage (ADR-002 §1, Android/desktop). Once per page load; the answer is ignored. */
+export function requestPersistentStorage(): void {
+  if (persistAsked || typeof navigator === "undefined") return;
+  persistAsked = true;
+  try {
+    void navigator.storage?.persist?.()?.catch(() => undefined);
+  } catch {
+    // not supported: nothing to do
+  }
 }
