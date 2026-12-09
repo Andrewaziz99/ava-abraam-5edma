@@ -8,7 +8,6 @@ import { Button } from "@/components/Button";
 import { ClassIdGate } from "@/components/ClassIdGate";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
-import { OfflineNotice } from "@/components/OfflineNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { TextField } from "@/components/TextField";
 import { useToast } from "@/components/Toast";
@@ -27,7 +26,8 @@ import {
   validateName,
   type NameError,
 } from "@/lib/names";
-import { useOnline } from "@/lib/use-online";
+import { useSync } from "@/lib/sync";
+import { sameItems } from "@/lib/write-plan";
 
 type State =
   | { status: "loading" }
@@ -61,20 +61,18 @@ function MembersView({ classId }: { classId: string }) {
   const addRef = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState("");
   const [addError, setAddError] = useState<NameError | null>(null);
-  const [adding, setAdding] = useState(false);
 
   // Inline rename
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [editError, setEditError] = useState<NameError | null>(null);
-  const [renaming, setRenaming] = useState(false);
 
-  // Delete
+  // Delete (only the read of the cascade is awaited; the writes are queued, ADR-002 §2)
   const [pendingDelete, setPendingDelete] = useState<MemberItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  // BUG-002 (temporary, v0.1.1): write actions are disabled while offline; v0.2 offline sync replaces this.
-  const online = useOnline();
+  // Increases after an acknowledged or rolled-back write: refetch so a rejected change disappears.
+  const { dataVersion } = useSync();
 
   useEffect(() => {
     if (!uid) return;
@@ -89,18 +87,25 @@ function MembersView({ classId }: { classId: string }) {
       .then(
         (members) => {
           if (cancelled) return;
-          setState(members ? { status: "ready", members } : { status: "not-found" });
+          setState((s) => {
+            if (!members) return { status: "not-found" };
+            // Same list as on screen: keep the same state object (no re-render, no dependent refetch).
+            return s.status === "ready" && sameItems(s.members, members) ? s : { status: "ready", members };
+          });
         },
         (error: unknown) => {
           if (cancelled) return;
           const key = dataErrorKey(error);
-          setState(key === "class.notFound" ? { status: "not-found" } : { status: "error", key });
+          // A failed background refetch keeps the list that is on screen.
+          setState((s) =>
+            s.status === "ready" ? s : key === "class.notFound" ? { status: "not-found" } : { status: "error", key },
+          );
         },
       );
     return () => {
       cancelled = true;
     };
-  }, [classId, uid, attempt]);
+  }, [classId, uid, attempt, dataVersion]);
 
   const sorted = useMemo(
     () => (state.status === "ready" ? sortByName(state.members, locale) : []),
@@ -122,24 +127,22 @@ function MembersView({ classId }: { classId: string }) {
     return undefined;
   }
 
-  async function onAdd(event: FormEvent<HTMLFormElement>) {
+  // Writes are queued on the device and tracked (ADR-002 §2): they return at once, online or offline.
+  function onAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (adding || !uid) return;
+    if (!uid) return;
     const error = validateName(newName, MEMBER_NAME_MAX);
     setAddError(error);
     if (error) return;
 
-    setAdding(true);
     try {
-      const member = await addMember(classId, uid, newName);
+      const member = addMember(classId, uid, newName);
       updateMembers((list) => [...list, member]);
       setNewName("");
     } catch (e) {
       toast.error(t(writeErrorKey(e)));
-    } finally {
-      setAdding(false);
-      addRef.current?.focus(); // keep focus so the next name can be typed right away
     }
+    addRef.current?.focus(); // keep focus so the next name can be typed right away
   }
 
   function startEdit(member: MemberItem) {
@@ -149,13 +152,11 @@ function MembersView({ classId }: { classId: string }) {
   }
 
   function cancelEdit() {
-    if (renaming) return;
     setEditingId(null);
     setEditError(null);
   }
 
-  async function saveEdit(member: MemberItem) {
-    if (renaming) return;
+  function saveEdit(member: MemberItem) {
     const error = validateName(editValue, MEMBER_NAME_MAX);
     setEditError(error);
     if (error) return;
@@ -163,33 +164,26 @@ function MembersView({ classId }: { classId: string }) {
       setEditingId(null);
       return;
     }
-    setRenaming(true);
     try {
-      const stored = await renameMember(classId, member.id, editValue);
+      const stored = renameMember(classId, member.id, editValue);
       updateMembers((list) => list.map((m) => (m.id === member.id ? { ...m, name: stored } : m)));
       setEditingId(null);
     } catch (e) {
       toast.error(t(writeErrorKey(e))); // stay in edit mode and keep the typed value
-    } finally {
-      setRenaming(false);
     }
   }
 
   async function confirmDelete() {
     if (!pendingDelete || !uid || deleting) return;
-    if (!online) {
-      toast.error(t("err.offline"));
-      setPendingDelete(null);
-      return;
-    }
     const member = pendingDelete;
     setDeleting(true);
     try {
-      await deleteMember(classId, uid, member.id);
+      // Only the read of the sessions to clean is awaited (cache when offline); the writes are queued, not awaited.
+      await deleteMember(classId, uid, member.id, member.name);
       updateMembers((list) => list.filter((m) => m.id !== member.id));
       setPendingDelete(null);
     } catch (e) {
-      // The cascade is safe to retry: the member is still listed, so the user can tap Delete again.
+      // Nothing was queued: the member is still listed, so the user can tap Delete again.
       toast.error(t(writeErrorKey(e)));
       setPendingDelete(null);
     } finally {
@@ -252,7 +246,6 @@ function MembersView({ classId }: { classId: string }) {
   return (
     <div className="flex flex-col gap-4">
       {header}
-      <OfflineNotice />
 
       <form onSubmit={onAdd} noValidate className="flex items-start gap-2">
         <TextField
@@ -268,7 +261,7 @@ function MembersView({ classId }: { classId: string }) {
           hint={addLength >= MEMBER_NAME_COUNTER_FROM ? `${addLength}/${MEMBER_NAME_MAX}` : undefined}
         />
         {/* mt-[1.875rem] aligns the button with the input under the label (26 px line + 4 px gap). */}
-        <Button type="submit" loading={adding} disabled={!online} className="mt-[1.875rem]">
+        <Button type="submit" className="mt-[1.875rem]">
           {t("common.add")}
         </Button>
       </form>
@@ -296,20 +289,17 @@ function MembersView({ classId }: { classId: string }) {
                     onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        void saveEdit(m);
+                        saveEdit(m);
                       } else if (e.key === "Escape") {
                         e.preventDefault();
                         cancelEdit();
                       }
                     }}
                     error={nameErrorText(editError)}
-                    disabled={renaming}
                   />
                   <div className="flex gap-2">
-                    <Button loading={renaming} disabled={!online} onClick={() => void saveEdit(m)}>
-                      {t("common.save")}
-                    </Button>
-                    <Button variant="outline" disabled={renaming} onClick={cancelEdit}>
+                    <Button onClick={() => saveEdit(m)}>{t("common.save")}</Button>
+                    <Button variant="outline" onClick={cancelEdit}>
                       {t("common.cancel")}
                     </Button>
                   </div>
@@ -323,7 +313,6 @@ function MembersView({ classId }: { classId: string }) {
                     variant="ghost"
                     size="icon"
                     aria-label={t("common.rename.aria", { name: m.name })}
-                    disabled={!online}
                     onClick={() => startEdit(m)}
                   >
                     <PencilIcon />
@@ -332,7 +321,6 @@ function MembersView({ classId }: { classId: string }) {
                     variant="ghost"
                     size="icon"
                     aria-label={t("common.deleteItem.aria", { name: m.name })}
-                    disabled={!online}
                     onClick={() => setPendingDelete(m)}
                   >
                     <TrashIcon />

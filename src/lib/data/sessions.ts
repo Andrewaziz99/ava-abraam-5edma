@@ -1,28 +1,19 @@
 // Sessions data layer (architecture §3, REQ-016..021, BR-04, BR-05, BR-07). Client SDK only; the rules are the boundary.
 // Path: classes/{classId}/sessions/{categoryId}_{date} with fields exactly
 // { ownerUid, categoryId, date, marks, updatedAt }. Re-saving the same class x category x date overwrites one document.
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  serverTimestamp,
-  waitForPendingWrites,
-  where,
-  writeBatch,
-} from "firebase/firestore";
+import { collection, doc, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import { isIsoDate, parseStoredMarks, sessionId, type Marks } from "../attendance";
 import type { DashboardSession } from "../dashboard";
-import { CONFIG_MISSING_CODE, SAVE_UNCONFIRMED_CODE } from "../errors";
+import { CONFIG_MISSING_CODE } from "../errors";
 import { getFirebase } from "../firebase";
 import { isDocId } from "../names";
+import { pickExistingSessions, sessionsByDateQuery } from "../read-helpers";
+import { track } from "../sync";
+import { changeMeta, planSessionSave } from "../write-plan";
+import { readDoc, readDocs } from "./read";
 
 /** A session as listed for the dashboard: its category (for client-side filtering) and marks. */
 export type ListedSession = DashboardSession & { categoryId: string };
-
-/** A write that gets no answer (offline) is treated as failed after this long, so the UI can keep the marks and retry. */
-export const SAVE_TIMEOUT_MS = 15_000;
 
 function requireDb() {
   const fb = getFirebase();
@@ -40,10 +31,13 @@ function requireIds(classId: string, categoryId: string, date: string): void {
   if (!isIsoDate(date)) invalid("Invalid date", "app/invalid-date");
 }
 
-/** The saved marks for class x category x date, or null when no session was saved yet. */
+/**
+ * The saved marks for class x category x date, or null when no session was saved yet.
+ * Offline and the session is not in the device cache: throws NOT_ON_DEVICE_CODE ("not saved on this device").
+ */
 export async function getSessionMarks(classId: string, categoryId: string, date: string): Promise<Marks | null> {
   requireIds(classId, categoryId, date);
-  const snap = await getDoc(doc(requireDb(), "classes", classId, "sessions", sessionId(categoryId, date)));
+  const snap = await readDoc(doc(requireDb(), "classes", classId, "sessions", sessionId(categoryId, date)));
   if (!snap.exists()) return null;
   return parseStoredMarks(snap.data().marks) ?? {};
 }
@@ -64,7 +58,7 @@ export async function listSessions(
   if (!isIsoDate(from) || !isIsoDate(to) || from > to) invalid("Invalid date range", "app/invalid-date");
 
   const constraints = [where("ownerUid", "==", uid), where("date", ">=", from), where("date", "<=", to)];
-  const snap = await getDocs(query(collection(requireDb(), "classes", classId, "sessions"), ...constraints));
+  const snap = await readDocs(query(collection(requireDb(), "classes", classId, "sessions"), ...constraints));
   return snap.docs.map((d) => {
     const data = d.data();
     return {
@@ -75,80 +69,60 @@ export async function listSessions(
 }
 
 /**
- * CR-002/CR-005: the saved session of each given category on `date` (the whole class's categories).
- * Fetches each session with `getDoc` in parallel. Result maps categoryId -> saved marks, or null when
- * that session does not exist yet.
+ * CR-002/CR-005 (TASK-016a): the saved session of each given category on `date` (the whole class's categories),
+ * from ONE query: `ownerUid == uid` and `date == date` on the class's sessions (equality only, so the built-in
+ * single-field indexes serve it and no composite index is needed; `ownerUid ==` is what the list rule requires).
+ * Result maps categoryId -> saved marks, or null when that category has no session on the date.
+ * Goes through `readDocs`: offline, a date that was never cached returns all-null (the cache returns an empty
+ * result, not an error) instead of throwing, and a dead network costs at most about 4 s, not one wait per category.
  */
 export async function getExistingSessions(
   classId: string,
+  uid: string,
   categoryIds: readonly string[],
   date: string,
 ): Promise<Record<string, Marks | null>> {
-  const ids = [...new Set(categoryIds)];
-  const entries = await Promise.all(
-    ids.map(async (categoryId) => [categoryId, await getSessionMarks(classId, categoryId, date)] as const),
+  if (!isDocId(classId)) invalid("Invalid class ID", "app/invalid-id");
+  if (!isIsoDate(date)) invalid("Invalid date", "app/invalid-date");
+  for (const categoryId of categoryIds) if (!isDocId(categoryId)) invalid("Invalid category ID", "app/invalid-id");
+
+  const shape = sessionsByDateQuery(classId, uid, date);
+  const constraints = shape.where.map(([field, op, value]) => where(field, op, value));
+  const snap = await readDocs(query(collection(requireDb(), ...shape.path), ...constraints));
+  return pickExistingSessions(
+    categoryIds,
+    date,
+    snap.docs.map((d) => ({ id: d.id, marks: d.data().marks })),
   );
-  return Object.fromEntries(entries);
 }
 
-/** Firestore allows 500 writes per batch; one session per selected category stays far below that. */
-export const MAX_BATCH_SESSIONS = 500;
+export { MAX_BATCH_SESSIONS } from "../write-plan";
 
 /**
- * CR-005: saves one session doc per entry of `sessions` (categoryId -> marks) for `date`, in one atomic
- * `writeBatch` (all or nothing; each `set` creates or overwrites). Each marks object must already hold one
- * boolean per current member (`sessionsToWrite`). `updatedAt` is the server time, as the rules require
- * (`== request.time`).
- * Offline: rejects with code `unavailable` immediately (nothing was queued). No answer after SAVE_TIMEOUT_MS:
- * rejects with SAVE_UNCONFIRMED_CODE; the queued batch may still be applied later by the SDK, so callers
- * must not claim "not saved" and should call `confirmPendingSave`.
+ * CR-005, non-blocking (ADR-002 §2, TASK-016b): saves one session doc per entry of `sessions` (categoryId -> marks)
+ * for `date`, in ONE atomic `writeBatch` (all or nothing, also once queued offline; each `set` creates or
+ * overwrites). Each marks object must already hold one boolean per current member (`sessionsToWrite`).
+ * `updatedAt` is the server time, as the rules require (`== request.time`).
+ *
+ * Returns as soon as the batch is queued: the local cache already holds the new marks. The commit promise is not
+ * awaited; it is tracked as ONE logical change ("attendance", labelled with the date). A rejection (rules) rolls the
+ * local view back and appears in the tracker's failed list; Retry repeats the same batch. Validation errors throw
+ * before anything is written (code `app/invalid-id` / `app/invalid-date`).
  */
-export async function saveSessions(
+export function saveSessions(
   classId: string,
   uid: string,
   date: string,
   sessions: Readonly<Record<string, Marks>>,
-): Promise<void> {
-  const ids = Object.keys(sessions);
-  if (ids.length === 0) invalid("Nothing to save", "app/invalid-id");
-  if (ids.length > MAX_BATCH_SESSIONS) invalid("Too many categories", "app/invalid-id");
-  for (const categoryId of ids) requireIds(classId, categoryId, date);
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    invalid("Offline", "unavailable");
-  }
+): void {
+  const plan = planSessionSave(classId, uid, date, sessions);
   const db = requireDb();
-  const batch = writeBatch(db);
-  for (const [categoryId, marks] of Object.entries(sessions)) {
-    const ref = doc(db, "classes", classId, "sessions", sessionId(categoryId, date));
-    batch.set(ref, { ownerUid: uid, categoryId, date, marks, updatedAt: serverTimestamp() });
-  }
-  const write = batch.commit();
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    // BUG-004: a timeout is NOT proof that nothing was written, so it gets its own code.
-    timer = setTimeout(
-      () => reject(Object.assign(new Error("Save not confirmed"), { code: SAVE_UNCONFIRMED_CODE })),
-      SAVE_TIMEOUT_MS,
-    );
-  });
-  try {
-    await Promise.race([write, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * BUG-004: after `saveSessions` rejected with SAVE_UNCONFIRMED_CODE. Waits until the SDK has delivered (or
- * dropped) every queued write, then re-reads the saved sessions of the date, so the caller learns what is
- * really stored. Stays pending while the connection is down.
- */
-export async function confirmPendingSave(
-  classId: string,
-  categoryIds: readonly string[],
-  date: string,
-): Promise<Record<string, Marks | null>> {
-  await waitForPendingWrites(requireDb());
-  return getExistingSessions(classId, categoryIds, date);
+  const commit = () => {
+    const batch = writeBatch(db);
+    for (const w of plan) {
+      batch.set(doc(db, "classes", classId, "sessions", w.id), { ...w.data, updatedAt: serverTimestamp() });
+    }
+    return batch.commit();
+  };
+  track(changeMeta("attendance", date), commit(), commit);
 }

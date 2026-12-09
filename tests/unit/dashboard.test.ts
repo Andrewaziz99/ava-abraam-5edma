@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregate, percentage } from "../../src/lib/dashboard";
+import { aggregate, dropOrphanSessions, percentage } from "../../src/lib/dashboard";
 import type { DashboardSession } from "../../src/lib/dashboard";
 
 const member = (id: string, name = id) => ({ id, name });
@@ -107,6 +107,32 @@ describe("aggregate: members and marks", () => {
     aggregate(members, sessions, "en");
     expect(members).toEqual(membersCopy);
     expect(sessions).toEqual(sessionsCopy);
+  });
+});
+
+describe("dropOrphanSessions (ADR-002 section 3)", () => {
+  const s = (categoryId: string, marks: Record<string, boolean> = {}) => ({ categoryId, marks });
+
+  it("keeps only sessions of categories that still exist", () => {
+    const kept = dropOrphanSessions([s("a"), s("gone"), s("b")], ["a", "b"]);
+    expect(kept.map((x) => x.categoryId)).toEqual(["a", "b"]);
+  });
+
+  it("orphans are not counted in the session count or the marks", () => {
+    const sessions = dropOrphanSessions([s("a", { m: true }), s("gone", { m: true })], ["a"]);
+    const { rows, sessionCount } = aggregate([member("m")], sessions, "en");
+    expect(sessionCount).toBe(1);
+    expect(rows[0]).toMatchObject({ present: 1, absent: 0 });
+  });
+
+  it("no categories left means no sessions", () => {
+    expect(dropOrphanSessions([s("a")], [])).toEqual([]);
+  });
+
+  it("does not mutate the input", () => {
+    const input = [s("a"), s("gone")];
+    dropOrphanSessions(input, ["a"]);
+    expect(input).toHaveLength(2);
   });
 });
 

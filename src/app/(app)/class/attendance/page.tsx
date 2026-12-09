@@ -27,11 +27,13 @@ import { classHref } from "@/lib/class-url";
 import { listCategories, type CategoryItem } from "@/lib/data/categories";
 import { getClass } from "@/lib/data/classes";
 import { listMembers, type MemberItem } from "@/lib/data/members";
-import { confirmPendingSave, getExistingSessions, saveSessions } from "@/lib/data/sessions";
+import { getExistingSessions, saveSessions } from "@/lib/data/sessions";
 import { todayCairo, formatDate, formatNumber } from "@/lib/dates";
-import { SAVE_UNCONFIRMED_CODE, dataErrorKey, errorCode, type ErrorKey } from "@/lib/errors";
+import { dataErrorKey, type ErrorKey } from "@/lib/errors";
 import { sortByName } from "@/lib/names";
+import { useSync } from "@/lib/sync";
 import { useUnsavedGuard } from "@/lib/use-unsaved-guard";
+import { sameItems } from "@/lib/write-plan";
 
 type State =
   | { status: "loading" }
@@ -82,8 +84,11 @@ function AttendanceView({ classId }: { classId: string }) {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [grid, setGrid] = useState<Grid>({});
   const [baseline, setBaseline] = useState<Grid>({});
-  const [saving, setSaving] = useState(false);
   const [pendingDate, setPendingDate] = useState<string | null>(null);
+
+  // Sync state (ADR-002): `online` picks the toast text; `dataVersion` increases after an acknowledged or
+  // rolled-back write, so the page refetches (a rejected save must not stay on screen as "saved").
+  const { online, dataVersion } = useSync();
 
   // Class, members and categories.
   useEffect(() => {
@@ -102,18 +107,26 @@ function AttendanceView({ classId }: { classId: string }) {
             return;
           }
           const [members, categories] = loaded;
-          setState({ status: "ready", members, categories });
+          setState((s) =>
+            // Same lists as on screen: keep the same state object, so the session lookup does not rerun.
+            s.status === "ready" && sameItems(s.members, members) && sameItems(s.categories, categories)
+              ? s
+              : { status: "ready", members, categories },
+          );
         },
         (error: unknown) => {
           if (cancelled) return;
           const key = dataErrorKey(error);
-          setState(key === "class.notFound" ? { status: "not-found" } : { status: "error", key });
+          // A failed background refetch keeps what is on screen.
+          setState((s) =>
+            s.status === "ready" ? s : key === "class.notFound" ? { status: "not-found" } : { status: "error", key },
+          );
         },
       );
     return () => {
       cancelled = true;
     };
-  }, [classId, uid, attempt]);
+  }, [classId, uid, attempt, dataVersion]);
 
   // Display order follows the locale; the ID lists (effect dependencies) keep the loaded order so they stay stable.
   const members = useMemo(() => (state.status === "ready" ? sortByName(state.members, locale) : []), [state, locale]);
@@ -126,27 +139,37 @@ function AttendanceView({ classId }: { classId: string }) {
   const stateReady = state.status === "ready";
   // Identifies the lookup that answers the current date (plus reload counters).
   const sessionKey = `${date}|${attempt}|${sessionAttempt}`;
-  // Latest key, readable from async callbacks (BUG-004) to drop answers that belong to another date.
-  const keyRef = useRef(sessionKey);
-  useEffect(() => {
-    keyRef.current = sessionKey;
-  }, [sessionKey]);
+  // Read from async callbacks only (never during render):
+  //  - dirtyRef: a refetch must never overwrite marks the user has changed and not saved yet;
+  //  - appliedKeyRef: the lookup key whose answer the grid currently shows (a refetch of the SAME key is a
+  //    background refresh, a different key is a new date or a manual retry);
+  //  - saveSeqRef: bumped by every local save, so a read that started before the save cannot put old marks back.
+  const dirtyRef = useRef(false);
+  const appliedKeyRef = useRef<string | null>(null);
+  const saveSeqRef = useRef(0);
 
   // The saved sessions of ALL categories for the chosen date prefill the grid.
   useEffect(() => {
-    if (!stateReady || categoryIds.length === 0 || memberIds.length === 0) return;
+    if (!uid || !stateReady || categoryIds.length === 0 || memberIds.length === 0) return;
     const key = `${date}|${attempt}|${sessionAttempt}`;
+    const seq = saveSeqRef.current;
     let cancelled = false;
-    getExistingSessions(classId, categoryIds, date).then(
+    getExistingSessions(classId, uid, categoryIds, date).then(
       (existing) => {
-        if (cancelled) return;
-        const initial = buildGrid(memberIds, categoryIds, existing);
-        setGrid(initial);
-        setBaseline(initial);
+        if (cancelled || saveSeqRef.current !== seq) return;
+        const background = appliedKeyRef.current === key;
+        if (!(background && dirtyRef.current)) {
+          const initial = buildGrid(memberIds, categoryIds, existing);
+          setGrid(initial);
+          setBaseline(initial);
+        }
+        appliedKeyRef.current = key;
         setResult({ key, status: "ready", existing });
       },
       (error: unknown) => {
-        if (cancelled) return;
+        if (cancelled || saveSeqRef.current !== seq) return;
+        // A failed background refetch keeps the grid that is on screen.
+        if (appliedKeyRef.current === key) return;
         const errorKey = dataErrorKey(error);
         setResult({ key, status: "error", errorKey: errorKey === "class.notFound" ? "err.unknown" : errorKey });
       },
@@ -154,7 +177,7 @@ function AttendanceView({ classId }: { classId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [stateReady, classId, categoryIds, memberIds, date, attempt, sessionAttempt]);
+  }, [uid, stateReady, classId, categoryIds, memberIds, date, attempt, sessionAttempt, dataVersion]);
 
   // "Loading" is derived: no result yet for the current key.
   const current = result?.key === sessionKey ? result : null;
@@ -166,6 +189,9 @@ function AttendanceView({ classId }: { classId: string }) {
   const nothingToSave = Object.keys(toWrite).length === 0;
   // BUG-001: unsaved marks are protected against leaving the screen (links, Log out, Back, reload, tab close).
   const leaveGuard = useUnsavedGuard(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
 
   function retry() {
     setState({ status: "loading" });
@@ -185,60 +211,38 @@ function AttendanceView({ classId }: { classId: string }) {
   }
 
   function toggle(categoryId: string, memberId: string) {
-    if (saving) return;
     setGrid((g) => toggleCell(g, categoryId, memberId));
   }
 
-  async function onSave() {
-    if (saving || !uid || !existing || nothingToSave || sessionLoading) return;
+  /**
+   * Non-blocking save (ADR-002 §2, CR-005): `saveSessions` applies one atomic batch to the local cache and hands
+   * the commit to the sync tracker; it returns at once, online or offline. So the grid is clean right away
+   * (baseline = what was saved) and leaving the screen is not blocked. A later rejection shows in the sync status
+   * and the page refetches (`dataVersion`).
+   */
+  function onSave() {
+    if (!uid || !existing || nothingToSave || sessionLoading) return;
     const sessions = toWrite;
     const savedKey = sessionKey;
     const savedGrid = buildGrid(memberIds, categoryIds, grid);
-    setSaving(true);
     try {
-      await saveSessions(classId, uid, date, sessions);
-      setBaseline(savedGrid); // the baseline resets after a successful save
-      setResult((r) =>
-        r?.key === savedKey && r.status === "ready" ? { ...r, existing: { ...r.existing, ...sessions } } : r,
-      );
-      toast.success(t("att.saveOk"));
-    } catch (e) {
-      // Marks stay as they are; Save is enabled again.
-      if (errorCode(e) === SAVE_UNCONFIRMED_CODE) {
-        // BUG-004: no answer in time. The batch may still be committed, so do not say "not saved".
-        toast.error(t("att.saveUnconfirmed"));
-        void reconcileAfterTimeout(savedKey, savedGrid);
-      } else {
-        // Offline pre-check or a rejected batch: atomic, nothing was written.
-        toast.error(t("att.saveErr"));
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  /**
-   * BUG-004: waits until the SDK has delivered or dropped the queued batch, then reads what is stored.
-   * Only the baseline and the saved-state are replaced; the marks on screen are never touched, so the grid
-   * is clean when the batch was committed and stays dirty (marks kept) when it was not.
-   */
-  async function reconcileAfterTimeout(savedKey: string, savedGrid: Grid) {
-    try {
-      const fresh = await confirmPendingSave(classId, categoryIds, date);
-      if (keyRef.current !== savedKey) return; // another date is on screen now
-      const stored = buildGrid(memberIds, categoryIds, fresh);
-      setBaseline(stored);
-      setResult((r) => (r?.key === savedKey && r.status === "ready" ? { ...r, existing: fresh } : r));
-      if (isGridDirty(memberIds, categoryIds, savedGrid, stored)) toast.error(t("att.saveErr"));
-      else toast.success(t("att.saveOk"));
+      saveSessions(classId, uid, date, sessions);
     } catch {
-      // Still unknown (e.g. read failed): leave the screen as it is; the user can press Save again.
+      // Validation failed before anything was queued; the marks stay as they are.
+      toast.error(t("att.saveErr"));
+      return;
     }
+    saveSeqRef.current += 1; // reads that started before this save must not put the old marks back
+    setBaseline(savedGrid);
+    setResult((r) =>
+      r?.key === savedKey && r.status === "ready" ? { ...r, existing: { ...r.existing, ...sessions } } : r,
+    );
+    toast.success(t(online ? "att.saveOk" : "att.savedOffline"));
   }
 
   const header = (
     <PageHeader title={t("att.title")} back={{ href: classHref(classId), label: t("class.backToClass") }} />
-  );;
+  );
 
   if (state.status === "loading") {
     return (
@@ -324,7 +328,6 @@ function AttendanceView({ classId }: { classId: string }) {
             min={MIN_DATE}
             max={today}
             required
-            disabled={saving}
             onChange={(e) => onDateChange(e.target.value)}
           />
         </label>
@@ -371,14 +374,12 @@ function AttendanceView({ classId }: { classId: string }) {
                         "inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold",
                         "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
                         isChecked ? "border-success bg-success text-white" : "border-input bg-card text-foreground",
-                        saving && "cursor-not-allowed opacity-50",
                       )}
                     >
                       <input
                         type="checkbox"
                         className="sr-only"
                         checked={isChecked}
-                        disabled={saving}
                         aria-label={t("att.chipLabel", { member: m.name, category: c.name })}
                         onChange={() => toggle(c.id, m.id)}
                       />
@@ -401,8 +402,8 @@ function AttendanceView({ classId }: { classId: string }) {
         <p className="text-base font-semibold" aria-live="polite">
           {t("att.counter", { n: formatNumber(checked) })}
         </p>
-        <Button loading={saving} disabled={!sessionReady || sessionLoading || nothingToSave} onClick={() => void onSave()}>
-          {saving ? t("att.saving") : t("common.save")}
+        <Button disabled={!sessionReady || sessionLoading || nothingToSave} onClick={onSave}>
+          {t("common.save")}
         </Button>
       </div>
 

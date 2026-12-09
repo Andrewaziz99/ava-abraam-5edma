@@ -7,14 +7,13 @@ import { Alert } from "@/components/Alert";
 import { Button } from "@/components/Button";
 import { CreateClassDialog } from "@/components/CreateClassDialog";
 import { EmptyState } from "@/components/EmptyState";
-import { OfflineNotice } from "@/components/OfflineNotice";
 import { PageHeader } from "@/components/PageHeader";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
 import { classHref } from "@/lib/class-url";
 import { listClasses, type ClassItem } from "@/lib/data/classes";
 import { sortByName } from "@/lib/names";
-import { useOnline } from "@/lib/use-online";
+import { useSync } from "@/lib/sync";
 
 type State = { status: "loading" } | { status: "error" } | { status: "ready"; classes: ClassItem[] };
 
@@ -28,7 +27,8 @@ export default function ClassesPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
-  const online = useOnline();
+  // Changes after an acknowledged or rolled-back write (ADR-002 §2): refetch so a rejected create disappears.
+  const { dataVersion } = useSync();
 
   useEffect(() => {
     if (!uid) return;
@@ -38,13 +38,14 @@ export default function ClassesPage() {
         if (!cancelled) setState({ status: "ready", classes });
       },
       () => {
-        if (!cancelled) setState({ status: "error" });
+        // A failed background refetch keeps the list that is on screen.
+        if (!cancelled) setState((s) => (s.status === "ready" ? s : { status: "error" }));
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [uid, attempt]);
+  }, [uid, attempt, dataVersion]);
 
   const sorted = useMemo(
     () => (state.status === "ready" ? sortByName(state.classes, locale) : []),
@@ -57,17 +58,11 @@ export default function ClassesPage() {
   }
 
   const hasClasses = state.status === "ready" && sorted.length > 0;
-  // BUG-002 (temporary): creating needs a connection until the v0.2 offline work.
-  const createButton = (
-    <Button disabled={!online} onClick={() => setCreating(true)}>
-      {t("classes.create")}
-    </Button>
-  );
+  const createButton = <Button onClick={() => setCreating(true)}>{t("classes.create")}</Button>;
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("classes.title")} actions={hasClasses ? createButton : undefined} />
-      <OfflineNotice />
 
       {state.status === "loading" && (
         <div aria-busy="true">

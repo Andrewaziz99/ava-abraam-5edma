@@ -15,7 +15,7 @@ import { MIN_DATE, isCompleteDate } from "@/lib/attendance";
 import { useAuth } from "@/lib/auth-context";
 import { cn, focusRing } from "@/lib/cn";
 import { classHref } from "@/lib/class-url";
-import { aggregate, type DashboardResult } from "@/lib/dashboard";
+import { aggregate, dropOrphanSessions, type DashboardResult } from "@/lib/dashboard";
 import { isIos, isStandalone } from "@/lib/install";
 import { chooseExportStrategy, pdfFileName, type DeliveryResult, type PdfReport } from "@/lib/pdf-export";
 import {
@@ -170,9 +170,19 @@ function DashboardView({ classId }: { classId: string }) {
   const aggregated = useMemo(
     () =>
       members && result?.status === "ready"
-        ? aggregate(members, filterByCategories(result.sessions, selection), locale)
+        ? aggregate(
+            members,
+            filterByCategories(
+              dropOrphanSessions(
+                result.sessions,
+                categories.map((c) => c.id),
+              ),
+              selection,
+            ),
+            locale,
+          )
         : null,
-    [members, result, selection, locale],
+    [members, result, selection, locale, categories],
   );
 
   const loading = baseReady && rangeOk && result?.key !== queryKey;
