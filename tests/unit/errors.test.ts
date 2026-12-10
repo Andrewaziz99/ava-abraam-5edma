@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import ar from "../../messages/ar.json";
 import en from "../../messages/en.json";
-import { CONFIG_MISSING_CODE, SAVE_UNCONFIRMED_CODE, authErrorKey, dataErrorKey, errorCode, type ErrorKey } from "../../src/lib/errors";
+import { CONFIG_MISSING_CODE, NOT_ON_DEVICE_CODE, authErrorKey, dataErrorKey, errorCode, type ErrorKey } from "../../src/lib/errors";
 
 const err = (code: string) => Object.assign(new Error(code), { code });
 
@@ -68,8 +68,8 @@ describe("dataErrorKey", () => {
     expect(dataErrorKey(err("deadline-exceeded"))).toBe("err.network");
     expect(dataErrorKey(err("internal"))).toBe("err.unknown");
   });
-  it("treats an unconfirmed save as a connection problem (BUG-004)", () => {
-    expect(dataErrorKey(err(SAVE_UNCONFIRMED_CODE))).toBe("err.network");
+  it("shows 'not saved on this device', not 'class not found', for a cache miss (TASK-016a)", () => {
+    expect(dataErrorKey(err(NOT_ON_DEVICE_CODE))).toBe("data.notOnDevice");
   });
 });
 
@@ -84,6 +84,7 @@ describe("error keys exist in both languages (NFR-006)", () => {
     "err.offline",
     "err.unknown",
     "err.config.body",
+    "data.notOnDevice",
     "class.notFound",
   ];
   const lookup = (tree: unknown, key: string) =>

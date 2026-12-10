@@ -14,10 +14,8 @@ import {
   validateName,
   type NameError,
 } from "@/lib/names";
-import { useOnline } from "@/lib/use-online";
 import { Alert } from "./Alert";
 import { Button } from "./Button";
-import { OfflineNotice } from "./OfflineNotice";
 import { TextField } from "./TextField";
 
 /** SCR-002 "Create class" dialog (US-004). On success it opens the new class (SCR-003). */
@@ -30,8 +28,6 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
   const [name, setName] = useState("");
   const [fieldError, setFieldError] = useState<NameError | null>(null);
   const [formError, setFormError] = useState<ErrorKey | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const online = useOnline();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -44,29 +40,27 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
     setName("");
     setFieldError(null);
     setFormError(null);
-    setSubmitting(false);
     onClose();
   }
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+  // Non-blocking (ADR-002 §2): the class is queued on the device and its id is known at once, so the new class
+  // opens immediately, online or offline. Rejections after sync show up in the sync status (failed changes).
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
 
     const error = validateName(name, CLASS_NAME_MAX);
     setFieldError(error);
     setFormError(null);
     if (error || auth.status !== "signed-in") return;
 
-    setSubmitting(true);
     try {
-      const id = await createClass(auth.user.uid, name);
+      const id = createClass(auth.user.uid, name);
       router.push(classHref(id));
       close();
     } catch (e) {
       const key = dataErrorKey(e);
       // "Class not found" makes no sense while creating; show the generic message instead.
       setFormError(key === "class.notFound" ? "err.unknown" : key);
-      setSubmitting(false);
     }
   }
 
@@ -84,7 +78,7 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        if (!submitting) close();
+        close();
       }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl bg-card p-6 text-foreground shadow-lg backdrop:bg-black/40"
     >
@@ -93,7 +87,6 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
       </h2>
       <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-4">
         {formError && <Alert>{t(formError)}</Alert>}
-        <OfflineNotice />
         <TextField
           label={t("classes.name")}
           name="className"
@@ -104,16 +97,12 @@ export function CreateClassDialog({ open, onClose }: { open: boolean; onClose: (
           onChange={(e) => setName(e.target.value)}
           error={fieldErrorText}
           hint={length >= CLASS_NAME_COUNTER_FROM ? `${length}/${CLASS_NAME_MAX}` : undefined}
-          disabled={submitting}
         />
         <div className="flex flex-wrap justify-end gap-3">
-          <Button variant="outline" onClick={close} disabled={submitting}>
+          <Button variant="outline" onClick={close}>
             {t("common.cancel")}
           </Button>
-          {/* BUG-002 (temporary): no create while offline; the notice explains why. */}
-          <Button type="submit" loading={submitting} disabled={!online}>
-            {t("common.create")}
-          </Button>
+          <Button type="submit">{t("common.create")}</Button>
         </div>
       </form>
     </dialog>

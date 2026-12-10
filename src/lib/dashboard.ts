@@ -29,6 +29,19 @@ export function percentage(present: number, absent: number): number | null {
 }
 
 /**
+ * Orphan fix (ADR-002 section 3, TASK-016a): keeps only sessions whose `categoryId` is in the current category
+ * list. A category deleted offline can leave sessions behind (the cascade only sees cached sessions); without
+ * this filter they would be counted under "All categories" and in the session count. The input is not mutated.
+ */
+export function dropOrphanSessions<T extends { categoryId: string }>(
+  sessions: readonly T[],
+  categoryIds: readonly string[],
+): T[] {
+  const known = new Set(categoryIds);
+  return sessions.filter((s) => known.has(s.categoryId));
+}
+
+/**
  * Dashboard aggregation (architecture section 4, REQ-024/025).
  * - One row per current member, sorted by name with the locale collator.
  * - Marks for IDs that are not current members are ignored (deleted members, defensive).

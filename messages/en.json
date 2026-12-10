@@ -51,6 +51,9 @@
       "max": "Maximum {n} characters"
     }
   },
+  "data": {
+    "notOnDevice": "This is not saved on this device yet. Connect to the internet to load it."
+  },
   "common": {
     "retry": "Retry",
     "cancel": "Cancel",
@@ -132,6 +135,7 @@
     "counter": "Attendance marks: {n}",
     "saving": "Saving…",
     "saveOk": "Saved",
+    "savedOffline": "Saved on this device. It will sync when you are back online.",
     "saveErr": "Not saved. Check your connection and try again. Your marks are kept.",
     "saveUnconfirmed": "Couldn't confirm the save. Check your connection. Your marks are kept, and this screen updates when the connection returns.",
     "noMembers": "This class has no members yet.",
@@ -172,5 +176,41 @@
     "category": "Category",
     "period": "Period",
     "printedOn": "Printed on"
+  },
+  "sync": {
+    "noPersistence": "Offline use is unavailable on this browser. Keep the app open until your changes are sent.",
+    "reason": {
+      "denied": "The server refused this change (not allowed).",
+      "missing": "The item no longer exists.",
+      "network": "It couldn't be sent because of a connection problem.",
+      "unknown": "This change couldn't be sent."
+    },
+    "strip": {
+      "online": "Online",
+      "offline": "Offline",
+      "offlinePending": "Offline · {count, plural, one {1 change saved on this device} other {{count} changes saved on this device}}",
+      "pending": "{count, plural, one {1 change waiting to sync} other {{count} changes waiting to sync}}",
+      "synced": "All changes synced",
+      "error": "Sync problem ({count})",
+      "details": "Details"
+    },
+    "details": {
+      "title": "Sync status",
+      "empty": "Everything is synced.",
+      "failedTitle": "{count, plural, one {1 change could not be sent} other {{count} changes could not be sent}}",
+      "pendingTitle": "{count, plural, one {1 change waiting to sync} other {{count} changes waiting to sync}}",
+      "failedAt": "Failed at {time}",
+      "lastSynced": "Last synced: {time}",
+      "unnamed": "A change",
+      "more": "and {count} more",
+      "discard": "Discard",
+      "syncNow": "Sync now",
+      "needsConnection": "Connect to the internet to sync.",
+      "iosHint": "Offline use is guaranteed only for the installed app. Safari may clear stored data after 7 days of non-use. Add the app to your Home Screen to keep your offline changes safe."
+    },
+    "discard": {
+      "title": "Discard this change?",
+      "body": "The change will be removed and will not be sent. What you changed on this device will be undone."
+    }
   }
 }

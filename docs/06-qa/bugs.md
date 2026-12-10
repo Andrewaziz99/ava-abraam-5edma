@@ -36,7 +36,7 @@ Update 2026-12-07 (v0.1.1 by developer, no shell): each entry below carries a St
 
 ## BUG-002 · Medium · Writes made while offline or on a bad network never finish: no error, controls locked
 
-- **Status: Deferred to v0.2 (BUG-002 partial).** v0.1.1 adds a temporary guard (write actions disabled while offline, 15 s timeout so dialogs close); the real fix is the offline work (CR-004, TASK-014+). Pending verification.
+- **Status: Resolved in v0.2 by TASK-016b (CODE DONE, UNVERIFIED, 2026-12-10), pending verification.** Every write is now non-blocking (queued locally, tracked by the sync tracker, never awaited); the v0.1.1 temporary guard is no longer used by any page or data file. Earlier status: v0.1.1 temporary guard (write actions disabled while offline, 15 s timeout). Verify with the manual checks in the dev-log entry "TASK-016b".
 
 - Priority: P2
 - Affects: TC-056 (P2, **Fail**) · REQ-005 / REQ-020 spirit · US-004, US-006…009 · NFR-001-adjacent UX
@@ -65,7 +65,7 @@ Update 2026-12-07 (v0.1.1 by developer, no shell): each entry below carries a St
 
 ## BUG-004 · Low · "Not saved" toast can be wrong: a timed-out attendance save may still be committed later
 
-- **Status: Fixed in v0.1.1 (pending verification).** Neutral "couldn't confirm" toast; marks kept; saved state re-read after `waitForPendingWrites`.
+- **Status: Resolved in v0.2 by TASK-016b (CODE DONE, UNVERIFIED, 2026-12-10), pending verification.** The 15 s race, `confirmPendingSave` and the "couldn't confirm" toast are gone: attendance save returns once the batch is queued locally and the sync tracker reports the outcome (strip + failed list). Earlier status (v0.1.1): neutral "couldn't confirm" toast.
 
 - Affects: TC-035 and TC-073 ("nothing written") · REQ-020 · US-010
 - Env: slow or flapping connection where `navigator.onLine` stays `true`. Code-confirmed; reproduce with DevTools "Slow 3G" plus a short stall.

@@ -33,7 +33,6 @@ export function chooseDelivery(input: { canShareFiles: boolean }): DeliveryMetho
 }
 
 // Characters Windows/macOS/Linux/Android refuse in file names, control characters and bidi marks.
-// eslint-disable-next-line no-control-regex
 const ILLEGAL = /[\\/:*?"<>|\u0000-\u001f\u007f‎‏‪-‮⁦-⁩]+/g;
 const MAX_CLASS_PART = 60;
 
