@@ -3,29 +3,58 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { logOut } from "@/lib/auth";
+import { flushPendingWrites, logOut } from "@/lib/auth";
 import { cn, focusRing } from "@/lib/cn";
+import { planAfterFlush, planLogout } from "@/lib/session-wipe";
+import { useSync } from "@/lib/sync";
+import { getSyncTracker } from "@/lib/sync/tracker";
 import { useToast } from "./Toast";
 import { Button } from "./Button";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { LanguageSwitch } from "./LanguageSwitch";
 
 /** Sticky app header (design-spec "App header"): name at the start; language + Log out at the end. */
 export function AppHeader() {
   const t = useTranslations();
   const toast = useToast();
+  const sync = useSync();
   const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  async function onLogout() {
+  /** Wipes the device and signs out. Only called when nothing is pending or the user chose to discard. */
+  async function runLogout() {
     setBusy(true);
     try {
       await logOut();
-      // BUG-008: hard navigation (replace, so Back cannot return to an app page). A full page load drops the
-      // in-memory Firestore cache, so the next user on this tab never sees the previous user's data.
+      // BUG-008: hard navigation (replace, so Back cannot return to an app page). A full page load starts a fresh
+      // Firestore SDK, so the next user on this tab never sees the previous user's data.
       window.location.replace("/login");
     } catch {
       toast.error(t("err.unknown"));
       setBusy(false);
+      setConfirmOpen(false);
     }
+  }
+
+  // The unsaved-marks guard (data-unsaved-guard) has already run and replays this click only after Discard, so the
+  // sync warning below never competes with it. Cancel in either dialog wipes nothing.
+  async function onLogout() {
+    const plan = planLogout(sync.online, sync.pending);
+    if (plan === "confirm") {
+      setConfirmOpen(true);
+      return;
+    }
+    if (plan === "flush") {
+      setBusy(true);
+      const flushed = await flushPendingWrites();
+      const stillPending = getSyncTracker().getState().pending.length;
+      if (planAfterFlush(flushed, stillPending) === "confirm") {
+        setBusy(false);
+        setConfirmOpen(true);
+        return;
+      }
+    }
+    await runLogout();
   }
 
   return (
@@ -57,6 +86,16 @@ export function AppHeader() {
         </svg>
         <span className="hidden sm:inline">{t("auth.logout")}</span>
       </Button>
+      <ConfirmDialog
+        open={confirmOpen}
+        title={t("wipe.title")}
+        body={t("wipe.body", { count: sync.pending })}
+        confirmLabel={t("wipe.confirm")}
+        destructive
+        busy={busy}
+        onConfirm={() => void runLogout()}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </header>
   );
 }

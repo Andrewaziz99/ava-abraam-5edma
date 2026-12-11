@@ -31,8 +31,81 @@ export function cacheNameForBuild(buildId: string | null | undefined): string {
   return `${CACHE_PREFIX}static-${sanitizeBuildId(buildId)}`;
 }
 
-export const CACHEABLE_EXACT = ["/offline.html", "/icons/192", "/icons/512", "/icons/maskable", "/icons/180"];
+export const OFFLINE_URL = "/offline.html";
+export const CACHEABLE_EXACT = [OFFLINE_URL, "/icons/192", "/icons/512", "/icons/maskable", "/icons/180"];
 export const CACHEABLE_PREFIXES = ["/_next/static/"];
+
+// ---- App shell (TASK-020, ADR-002 option D). public/sw.js mirrors everything below; keep in sync. ----
+
+/** The 8 real documents of the app. `/class` is one document for every class (the id is `?c=<id>`). */
+export const SHELL_DOCUMENTS = [
+  "/login",
+  "/signup",
+  "/classes",
+  "/class",
+  "/class/members",
+  "/class/categories",
+  "/class/attendance",
+  "/class/dashboard",
+] as const;
+
+/** `/` is a 307 to `/classes`: never stored, answered with the cached `/classes`. */
+export const SHELL_ALIASES: Readonly<Record<string, string>> = { "/": "/classes" };
+
+export const NAVIGATION_TIMEOUT_MS = 3000;
+export const REFRESH_SHELL_MESSAGE = "refresh-shell";
+
+/** The shell document that answers `pathname` (alias and trailing slash resolved), or null if it is not in the shell. */
+export function shellDocumentFor(pathname: string): string | null {
+  const p = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const target = Object.prototype.hasOwnProperty.call(SHELL_ALIASES, p) ? SHELL_ALIASES[p] : p;
+  return (SHELL_DOCUMENTS as readonly string[]).includes(target) ? target : null;
+}
+
+// Matches "/_next/static/chunks/a.js" in src/href AND the prefix-less "static/chunks/a.js" inside the RSC payload.
+const STATIC_REF = /(?:\/_next\/)?static\/(?:chunks|css|media)\/[A-Za-z0-9_.~%@+\-[\]]+/g;
+const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/g;
+
+/** Level 1 of the scan: every `/_next/static/(chunks|css|media)/...` path in a document, unique, sorted. */
+export function extractStaticAssetPaths(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(STATIC_REF)) {
+    const ref = m[0];
+    if (ref.includes("..")) continue;
+    found.add(ref.startsWith("/_next/") ? ref : "/_next/" + ref);
+  }
+  return [...found].sort();
+}
+
+/** Level 2 of the scan: same-origin `/_next/static/` files referenced by `url(...)` in a CSS file (fonts). */
+export function extractCssAssetPaths(css: string, cssUrl: string): string[] {
+  const base = new URL(cssUrl);
+  const found = new Set<string>();
+  for (const m of css.matchAll(CSS_URL)) {
+    const ref = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (!ref) continue;
+    let u: URL;
+    try {
+      u = new URL(ref, base);
+    } catch {
+      continue;
+    }
+    if (u.origin !== base.origin) continue;
+    if (u.pathname.includes("..") || !CACHEABLE_PREFIXES.some((p) => u.pathname.startsWith(p))) continue;
+    found.add(u.pathname);
+  }
+  return [...found].sort();
+}
+
+/** Only a plain, same-origin 200 may replace a cached document (never a redirect such as `/` or an error page). */
+export function isStorableDocument(res: { status: number; redirected: boolean; url: string }, ownOrigin: string): boolean {
+  if (res.status !== 200 || res.redirected) return false;
+  try {
+    return new URL(res.url).origin === ownOrigin;
+  } catch {
+    return false;
+  }
+}
 
 /** Register the service worker only in production and only where the API exists. */
 export function shouldRegisterServiceWorker(nodeEnv: string | undefined, nav: { serviceWorker?: unknown } | undefined): boolean {

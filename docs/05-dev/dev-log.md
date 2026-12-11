@@ -1146,3 +1146,82 @@ Record in the dev-log: each result, the sizes, the Vary line, and "Option D: GO 
 - Unrun code (see the honesty note); the `dataVersion` refetch interplay on the attendance page (dirty guard, save sequence) is the most intricate part and has no automated test (needs component tests, TASK-022).
 - A member added offline while the attendance page is open on a dirty grid: the new member's cells are missing in `grid` and read as unchecked; `sessionsToWrite` handles that, but check on a device.
 - Cascade deletes offline only see cached sessions (accepted, ADR-002 section 3).
+
+## TASK-020 · Service worker: app shell offline (2026-12-11, Lane B) · CODE DONE, UNVERIFIED (pending review/QA)
+
+**Honesty note:** WRITTEN, UNVERIFIED. No shell in this session: `npm run lint`, `typecheck`, `npm test`, `npm run build` were NOT run, and the worker was never run in a browser. Spike B (TASK-014) results do not exist yet, so the go/no-go for option D is still open: this task assumes "go" and the checklist below doubles as Spike B.
+
+**Bug fixed (reported by Andrew 2026-12-11):** with the phone offline the app page did not load at all (attendance could not be taken). Cause: `public/sw.js` was still the v0.1.x worker (network-first navigations, `/offline.html` fallback, caches only static assets), so no app document was ever cached.
+
+### What changed
+- `public/sw.js` (rewritten, v2, ADR-002 option D):
+  - **Install:** fetches `/offline.html` + the 4 icons, then the 8 documents (`/login`, `/signup`, `/classes`, `/class`, `/class/members`, `/class/categories`, `/class/attendance`, `/class/dashboard`) with `cache: "reload"`; accepts only 200, same origin, `redirected === false`. Level 1 scan: regex over each HTML text for `/_next/static/(chunks|css|media)/...` and the prefix-less `static/...` form that appears inside the RSC payload. Level 2 scan: every fetched `.css` is scanned for `url(...)`; same-origin `/_next/static/` targets (the Cairo fonts, `../media/*.woff2`) are fetched too, recursively. Assets go first, the 8 documents are written last, all into the same per-build cache `5edma-static-<build id>`. **Atomic:** any failure throws, the new cache is deleted, the old worker keeps running; `skipWaiting()` only after success.
+  - **Activate:** unchanged (delete other `5edma-*` caches, `clients.claim()`).
+  - **Navigations (`mode: "navigate"`):** shell document = pathname with trailing slash removed and `/` aliased to `/classes`. Network-first, 3 s timeout (`NAVIGATION_TIMEOUT_MS`); on timeout, network error or 5xx, the cached document (`ignoreSearch` + `ignoreVary`, current cache only). If there is no cached copy it waits for the network, then `/offline.html`. URLs NOT in the shell: network, else `/offline.html` (so an unknown URL offline shows the offline page). A fresh 200 replaces the cached copy in the CURRENT cache only, and only if every `/_next/static` chunk it references is already in that cache (prevents HTML from a newer deploy landing next to old chunks while an old worker is active). `/` is never stored; a navigation to `/` answers from cached `/classes` when offline.
+  - **Assets:** `/_next/static/*`, `/offline.html`, `/icons/*`: cache-first in the current cache with `ignoreSearch` (so `?dpl=` does not miss), stored on first online fetch. Lazy PDF chunks (`html2canvas`/`jspdf`) are not in any HTML, so they are not precached; they are stored the first time they load online and otherwise fail offline as before (D4 = online-only); nothing breaks when they are absent.
+  - **Untouched:** non-GET, cross-origin (Firebase Auth/Firestore/Google), RSC fetches (not `mode: navigate`, so Next's soft navigation fails offline and falls back to a hard navigation that the worker serves from the cache), anything outside the exact/prefix list (API).
+  - **`refresh-shell` message:** re-fetches the 8 documents (and any new asset) into the current cache; best effort, old documents stay on failure.
+  - `console.info` prints the number of documents and scanned assets on install (the byte total is not computed in the worker: read it from DevTools > Application > Storage).
+- `src/lib/pwa.ts`: new pure, tested mirrors: `SHELL_DOCUMENTS`, `SHELL_ALIASES`, `shellDocumentFor`, `extractStaticAssetPaths`, `extractCssAssetPaths`, `isStorableDocument`, `NAVIGATION_TIMEOUT_MS`, `REFRESH_SHELL_MESSAGE`, `OFFLINE_URL`. Existing exports unchanged.
+- `src/lib/shell-refresh.ts` (new): `refreshShell()` posts the message to the active worker; for `LanguageSwitch` in TASK-017 (not edited here).
+- `tests/unit/pwa.test.ts`: new `app shell (TASK-020)` block (8 documents, alias and trailing slash, HTML scan incl. RSC form / dedupe / `..` rejection, CSS scan incl. data:, cross-origin, query/hash, `isStorableDocument`). Written, not run.
+- `src/components/ServiceWorkerRegistrar.tsx`: comment only. `next.config.ts`: NOT changed (see CSP below).
+
+### Route to document mapping (the "dynamic routes" check)
+`src/app` has no dynamic segment (TASK-019): the class id is `?c=<id>`. So `/class?c=anything`, `/class/members?c=...`, etc. all resolve to the same 8 cached documents (search is ignored), including a class created offline. No gap. Soft navigation between them needs RSC payloads that are not cached; Next then falls back to a hard navigation, which the worker answers (to be confirmed on a device, Spike B item 8). Gap to know: `/_not-found` and any other URL are not in the shell and show `/offline.html` offline.
+
+### CSP / headers
+Compatible, no change: `worker-src 'self'` and `manifest-src 'self'` exist; the worker only fetches same-origin URLs (`connect-src 'self'`); `/sw.js` already has `no-cache` and `Service-Worker-Allowed: /`. The cached HTML contains Next's inline bootstrap scripts, which `script-src 'unsafe-inline'` already allows. CSP headers on served documents come from the network response; a document served from the cache carries the headers that were stored with it (the Response keeps its headers), so the CSP applies offline too.
+
+### Known limitations and risks
+- **Install is all-or-nothing:** a regex false positive (a string like `static/chunks/x.js` that is not a real file) or a single 404 makes the install fail forever, which means NO offline shell. Check the `[5edma sw]` console line and Application > Service Workers after the first production load. If it fails, the failing URL is in the install error.
+- Cache name is per build: after a deploy, the new worker downloads the whole shell again (size to be recorded; flag above about 3 MB).
+- The scan assumes Next 16 prints chunk paths as `/_next/static/...` or `static/chunks/...`. Chunk names with characters outside `A-Za-z0-9_.~%@+-[]` would be truncated (then the fetch 404s and the install fails: visible, not silent).
+- `Cache.put` of a response with `Vary: *` throws; Next sends `Vary: rsc, next-router-state-tree, ...`, which is fine.
+- The locale lives in the cached HTML: until `refreshShell()` is called after a language switch (TASK-017) the offline document keeps the previous language.
+- First launch after the v0.2 deploy must be online (the v0.1.x worker serves only `/offline.html`; the new worker takes over through `skipWaiting` + `claim`).
+- No test of `sw.js` itself (it cannot import modules); only the mirrored pure functions are tested. A Playwright offline smoke is TASK-022.
+
+### Manual checklist for Andrew (also = Spike B of TASK-014)
+Use a PRODUCTION build (the worker is registered only in production): `npm run build && npm start`, open `http://localhost:3000` in Chrome.
+1. Log in online. DevTools > Application > Service Workers: `sw.js?v=...` is "activated and running". Console shows `[5edma sw] shell ready: 8 documents, N scanned assets`. If instead the worker is "redundant" or the install failed, copy the error (Spike B result 1/2 = NO-GO for option D; tell the architect: Serwist, +3 h).
+2. Application > Cache storage: exactly one `5edma-static-<id>`; it holds the 8 documents, `/offline.html`, icons, `/_next/static/chunks/*.js`, `css/*.css` and `media/*.woff2` (the fonts). Application > Storage shows the size: write it down (Spike B result 6; flag if > 3 MB).
+3. Open each of the 8 pages once online (login/signup while logged out).
+4. DevTools > Network > **Offline**. Reload (F5) on each page: `/classes`, `/class?c=<id>`, `/class/members?c=<id>`, `/class/categories?c=<id>`, `/class/attendance?c=<id>`, `/class/dashboard?c=<id>`. Each must render (no dinosaur, no offline.html), fonts must be Cairo, no red failed `_next/static` requests (Spike B 1 and 2). Also type `/` : must open the classes list (Spike B 3).
+5. Offline, click links between screens (soft navigation): the page must load after a short reload (Spike B 8). Switch language is disabled offline (TASK-017).
+6. Type an unknown URL such as `/nope` offline: the offline page. Online it must show the normal 404.
+7. **Take attendance offline:** open `/class/attendance?c=<id>`, tick some members, Save: toast "Saved on this device", the strip shows pending changes. Reload while still offline: the page loads and the saved marks are shown.
+8. Network back to **Online**: pending count goes to 0 and "All changes synced" appears; check the session docs in the Firebase console.
+9. Export PDF on the dashboard offline: on desktop/Android print works; on iPhone/installed it must say a connection is needed (D4, TASK-017). Record whether the `html2canvas`/`jspdf` chunks were absent from the cache before the first online export (Spike B 7).
+10. Upgrade check (Spike B, v0.1.1 to v0.2 path): with a v0.1.1 worker installed, load the new build online: the new worker installs, only one `5edma-static-*` cache remains.
+11. Spike B items still to note in this log: `/` returns 307 and is not in the cache (Network tab), `Vary` header on a document (Network > Response headers), HTML contains no user data, total KB.
+Report results here (or to the developer) so TASK-014 Spike B can be closed.
+
+## TASK-021 · Logout wipe, uid-change wipe, offline auth messages (2026-12-11, Lane A) · CODE DONE, UNVERIFIED (pending review/QA)
+
+**Honesty note:** WRITTEN, UNVERIFIED. No shell: lint, typecheck, `npm test`, build were NOT run, nothing was run in a browser. A previous attempt left nothing on disk; everything below is new in this run.
+
+### What changed
+- `src/lib/session-wipe.ts` (new, pure, no Firebase/React imports): `planLogout(online, pending)` -> `wipe | flush | confirm`; `planAfterFlush(flushed, pending)` -> `wipe | confirm`; `uidChangeAction(lastUid, uid)` -> `adopt | none | wipe` (no `lastUid` = v0.1 user = adopt, no wipe); `settledWithin(promise, ms)`; `clearSessionKeys(storage)` (removes `5edma.journal`, `5edma.warmedAt`, `5edma.lastUid`; never `5edma.wipe`); `deleteFirestoreDatabases(indexedDB, fallbackNames)` (deletes only `firestore/*` databases, never the Auth session DB; uses `indexedDB.databases()` when available, else the fallback name `firestore/[DEFAULT]/<projectId>/main`); constants `LAST_UID_KEY`, `FLUSH_TIMEOUT_MS = 5000`.
+- `src/lib/auth.ts`: `wipeDevice()` (sets `5edma.wipe`, `clearSyncState()` BEFORE `terminate(db)`, `terminate` + `clearIndexedDbPersistence`, direct delete of the Firestore databases as safety net, clears the keys, removes the flag only if the databases are gone); `flushPendingWrites()` (`waitForPendingWrites`, 5 s); `logOut()` = `wipeDevice()` then `signOut`; `logIn`/`signUp` now return `"ready" | "reload"` (after sign-in: different `lastUid` -> `wipeDevice()` + store the new uid + `"reload"`; missing `lastUid` -> adopt); `adoptUid`, `isOtherUser`.
+- `src/lib/firebase.ts`: `runPendingWipe()` implemented: if `5edma.wipe` is set at startup, deletes the Firestore IndexedDB databases directly (no Firestore instance exists yet), clears the keys, removes the flag on success (otherwise retried at the next start).
+- `src/components/AppHeader.tsx`: Log out uses `planLogout`; online with pending -> flush (max 5 s, button shows loading) -> `planAfterFlush`; offline with pending, or flush timed out -> `ConfirmDialog` ("Log out without syncing?", count from `useSync().pending`, Cancel wipes nothing). Ends with `window.location.replace("/login")` (BUG-008, unchanged). The unsaved-marks guard runs first on the click (`data-unsaved-guard`) and replays only after Discard, so the two prompts never overlap.
+- `src/components/AuthForm.tsx`: offline submit shows `err.auth.connectionNeeded` without calling Firebase; outcome `"reload"` -> `window.location.replace("/classes")`.
+- `src/lib/errors.ts`: `auth/network-request-failed` -> `err.auth.connectionNeeded` (both modes; `err.network` still used for data errors). New messages `err.auth.connectionNeeded` and `wipe.title|body|confirm` in `messages/en.json` and `ar.json`.
+- `src/components/WarmUp.tsx` (new) mounted in `src/app/(app)/layout.tsx`: on signed-in + online, `adoptUid(uid)` (skipped when the uid differs from `lastUid`) then `void warmUp(uid)`; also sets `setOfflineProbe` from the tracker state. No setState in effects.
+- Tests: `tests/unit/session-wipe.test.ts` (new); `tests/unit/errors.test.ts` updated (new mapping + key list). Written, not run.
+
+### How to test manually (production build or dev, emulators)
+1. Online, pending 0: Log out -> `/login` loads as a document request; DevTools > Application > IndexedDB has no `firestore/...` database; localStorage has none of `5edma.journal|warmedAt|lastUid|wipe`.
+2. Online with pending writes (throttle to Slow 3G): Log out waits up to 5 s and sends them; check in the console that they arrived.
+3. Offline with a pending change: Log out -> dialog with the count; Cancel keeps everything; "Log out and discard" wipes. With a dirty attendance grid: first the discard-marks prompt, then (after Discard) the sync prompt; Cancel in either wipes nothing.
+4. Log in as user B after user A with `5edma.lastUid` = A (e.g. session expired): wipe then hard load of `/classes`, nothing of A visible. Existing v0.1 user (no `lastUid`): no wipe, `lastUid` is set after the first load.
+5. Offline, open `/login`, submit valid fields: "You need an internet connection..." (ar: same in Arabic).
+6. Interrupted wipe: set `5edma.wipe=1` by hand, reload: databases deleted and flag removed before the app renders.
+
+### Known limitations / risks
+- Not run anywhere; the Firebase calls (`terminate` then `clearIndexedDbPersistence`, `indexedDB.databases()`) are unverified. `terminate` rejects nothing special but `clearIndexedDbPersistence` fails if another tab still has the cache open (multi-tab manager); the direct `deleteDatabase` then stays blocked until that tab closes (3 s timeout), the flag stays set and the delete is retried at the next start. Two tabs of the same user: logging out in one may leave the other holding the cache.
+- Not done (outside the stated scope, listed in tasks.md notes): the login-page notice "session ended with pending changes".
+- Logout wipes before `signOut`; if `signOut` fails the user is still signed in with an empty cache (the warm-up refills it on next online launch).
+- `logIn`/`signUp` signature changed (returns an outcome); only `AuthForm` calls them.
+- `AuthProvider` was not edited: the storage-ready gate already awaits `prepareFirebase()`, which now runs the pending wipe.

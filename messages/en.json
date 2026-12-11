@@ -37,7 +37,8 @@
     "auth": {
       "invalid": "Incorrect email or password",
       "emailUsed": "This email is already registered",
-      "tooMany": "Too many attempts. Try again later."
+      "tooMany": "Too many attempts. Try again later.",
+      "connectionNeeded": "You need an internet connection to sign in or create an account."
     },
     "network": "Connection problem. Check your internet and try again.",
     "offline": "You're offline. Connect to the internet to continue.",
@@ -53,6 +54,11 @@
   },
   "data": {
     "notOnDevice": "This is not saved on this device yet. Connect to the internet to load it."
+  },
+  "wipe": {
+    "title": "Log out without syncing?",
+    "body": "Changes not synced yet: {count}. If you log out now, they will be lost.",
+    "confirm": "Log out and discard"
   },
   "common": {
     "retry": "Retry",

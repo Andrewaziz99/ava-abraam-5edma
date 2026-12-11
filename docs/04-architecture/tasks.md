@@ -311,7 +311,7 @@ Rules for the pair: add message keys only inside your own namespace; do not reor
 - Notes: move `(app)/classes/[classId]/*` to `(app)/class/*`; read the id with `useSearchParams` in `<Suspense>`; update every `Link`/`router.push`, the hub links, the print header, tests and QA test-case URLs; unknown or missing id shows "Class not found". **Recommended inside v0.1**, so no URL change happens after release.
 - Acceptance: all five screens work at the new URLs; old URLs are gone; no `[classId]` segment remains.
 
-**TASK-020 · Service worker: app shell offline** · deps: TASK-014 (spike go decision), TASK-019 (done) · est: **7 h** (was 6) · dev B
+**TASK-020 · Service worker: app shell offline** · deps: TASK-014 (spike go decision), TASK-019 (done) · est: **7 h** (was 6) · dev B · status: **Done (pending review/QA), UNVERIFIED (2026-12-11)**: written without a shell, nothing run; Spike B go/no-go still open (checklist in the dev-log "TASK-020")
 - Implements: REQ-040, REQ-035 · Stories: US-015, US-016+
 - Notes:
   - `public/sw.js` v2, building on the v0.1.1 file (keep: `?v=<build id>` parsing, `5edma-static-<id>` name, delete other `5edma-*` caches on activate, `skipWaiting` + `claim`, cross-origin untouched, `isCacheable` mirror). **Changes:**
@@ -326,7 +326,7 @@ Rules for the pair: add message keys only inside your own namespace; do not reor
   - Verify a soft navigation offline falls back to a hard navigation and is served from the cache; verify the v0.1.1 to v0.2 upgrade (old worker installed, new one installs and rotates the cache).
 - Acceptance: installed or visited app, airplane mode, launch from the icon: the classes list and all five class screens load with no network, in both languages; `/` opens the classes list; an unknown URL shows `/offline.html`; a deploy updates on the next online launch and leaves one `5edma-static-<sha>` cache; the precache total size is recorded in the dev-log.
 
-**TASK-021 · Logout wipe, uid-change wipe, offline auth messages** · deps: TASK-014, TASK-015 · est: **6 h** (was 5) · dev A
+**TASK-021 · Logout wipe, uid-change wipe, offline auth messages** · deps: TASK-014, TASK-015 · est: **6 h** (was 5) · dev A · status: **Done (pending review/QA), unverified (2026-12-11; no shell, nothing run; see dev-log; login-page "ended with pending changes" notice not built)**
 - Implements: REQ-003, REQ-004, REQ-041, REQ-044 · Stories: US-003, US-016+
 - Notes:
   - `logOut()` per ADR-002 §6: flush with a 5 s timeout, confirm dialog when N > 0, `terminate` + `clearIndexedDbPersistence`, `signOut`, clear journal (`clearSyncState()`) and flags. **v0.1.1 already ends with `window.location.replace("/login")` in `AppHeader.onLogout` (BUG-008): keep that as the final step**; it is exactly the fresh-SDK reload the wipe needs. Split the logic: `auth.ts` exports a pure decision (`planLogout(online, pendingN)`) and the wipe; `AppHeader` shows the "N changes have not been synced" `ConfirmDialog` between them (a function in `auth.ts` cannot open a dialog).

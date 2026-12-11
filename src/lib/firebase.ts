@@ -18,6 +18,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import { readFirebaseConfig } from "./firebase-config";
+import { clearSessionKeys, deleteFirestoreDatabases } from "./session-wipe";
 import { probeIndexedDb } from "./storage-probe";
 
 export type Firebase = { app: FirebaseApp; auth: Auth; db: Firestore };
@@ -57,11 +58,19 @@ export function isPersistent(): boolean {
 }
 
 /**
- * Startup hook of the "storage ready" gate (TASK-014 skeleton, finished in TASK-021): if `5edma.wipe` is still set
- * from an interrupted logout, the wipe must run here, before the first Firestore instance exists. Nothing to do yet.
+ * Startup hook of the "storage ready" gate (TASK-014, finished in TASK-021): if `5edma.wipe` is still set from an
+ * interrupted logout or uid-change wipe, finish it here, before the first Firestore instance exists. No Firestore
+ * instance is available yet, so the IndexedDB databases are deleted directly; the flag is removed only on success
+ * (otherwise the next start retries).
  */
 async function runPendingWipe(): Promise<void> {
-  // TASK-021: if (localStorage.getItem(WIPE_FLAG_KEY)) { clear IndexedDB persistence, clear journal, remove flag }
+  if (!result.ok) return;
+  if (localStorage.getItem(WIPE_FLAG_KEY) === null) return;
+  const ok = await deleteFirestoreDatabases(window.indexedDB, [
+    `firestore/[DEFAULT]/${result.config.projectId}/main`,
+  ]);
+  clearSessionKeys(localStorage);
+  if (ok) localStorage.removeItem(WIPE_FLAG_KEY);
 }
 
 /**

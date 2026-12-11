@@ -6,6 +6,7 @@ export type ErrorKey =
   | "err.auth.invalid"
   | "err.auth.emailUsed"
   | "err.auth.tooMany"
+  | "err.auth.connectionNeeded"
   | "err.email.invalid"
   | "err.password.short"
   | "err.network"
@@ -44,7 +45,7 @@ export function authErrorKey(error: unknown, mode: "login" | "signup"): ErrorKey
     case CONFIG_MISSING_CODE:
       return "err.config.body";
     case "auth/network-request-failed":
-      return "err.network";
+      return "err.auth.connectionNeeded"; // REQ-044: signing in or up needs a connection
     case "auth/too-many-requests":
       return "err.auth.tooMany";
   }
