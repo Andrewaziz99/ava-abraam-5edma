@@ -39,11 +39,22 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setFormError(null);
     if (eErr || pErr) return;
 
+    // REQ-044: signing in or up needs the server. Say so instead of waiting for a network error.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setFormError("err.auth.connectionNeeded");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await (isSignup ? signUp(email, password) : logIn(email, password));
+      const outcome = await (isSignup ? signUp(email, password) : logIn(email, password));
       // Stay in the submitting state; GuestGuard and this replace() both move us on.
-      router.replace("/classes");
+      if (outcome === "reload") {
+        // A different user than the previous one: the device was wiped, so start a fresh SDK (ADR-002 §6).
+        window.location.replace("/classes");
+      } else {
+        router.replace("/classes");
+      }
     } catch (error) {
       setFormError(authErrorKey(error, mode));
       setSubmitting(false);

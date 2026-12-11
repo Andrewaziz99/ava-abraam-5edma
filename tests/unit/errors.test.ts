@@ -49,7 +49,7 @@ describe("authErrorKey (signup)", () => {
 
 describe("authErrorKey (both modes)", () => {
   it.each(["login", "signup"] as const)("maps shared codes in %s", (mode) => {
-    expect(authErrorKey(err("auth/network-request-failed"), mode)).toBe("err.network");
+    expect(authErrorKey(err("auth/network-request-failed"), mode)).toBe("err.auth.connectionNeeded");
     expect(authErrorKey(err("auth/too-many-requests"), mode)).toBe("err.auth.tooMany");
     expect(authErrorKey(err(CONFIG_MISSING_CODE), mode)).toBe("err.config.body");
     expect(authErrorKey(err("auth/something-new"), mode)).toBe("err.unknown");
@@ -78,6 +78,7 @@ describe("error keys exist in both languages (NFR-006)", () => {
     "err.auth.invalid",
     "err.auth.emailUsed",
     "err.auth.tooMany",
+    "err.auth.connectionNeeded",
     "err.email.invalid",
     "err.password.short",
     "err.network",

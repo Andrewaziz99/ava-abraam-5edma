@@ -2,6 +2,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PersistenceNotice } from "@/components/PersistenceNotice";
 import { SyncStatusStrip } from "@/components/SyncStatusStrip";
+import { WarmUp } from "@/components/WarmUp";
 import { SyncProvider } from "@/lib/sync/provider";
 
 // Everything under (app) needs a signed-in user. The guard renders nothing from the app until auth resolves.
@@ -10,6 +11,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
   return (
     <AuthGuard>
       <SyncProvider>
+        <WarmUp />
         <AppHeader />
         <SyncStatusStrip />
         <PersistenceNotice />

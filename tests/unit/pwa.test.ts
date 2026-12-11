@@ -2,8 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildIdFromSearch,
   cacheNameForBuild,
+  extractCssAssetPaths,
+  extractStaticAssetPaths,
   isCacheableAsset,
+  isStorableDocument,
   sanitizeBuildId,
+  SHELL_DOCUMENTS,
+  shellDocumentFor,
   shouldRegisterServiceWorker,
   swUrlForBuild,
 } from "@/lib/pwa";
@@ -52,6 +57,71 @@ describe("service worker versioning (BUG-010)", () => {
     expect(cacheNameForBuild(sha)).toBe(`5edma-static-${sha}`);
     expect(cacheNameForBuild(sha)).not.toBe(cacheNameForBuild("other"));
     expect(cacheNameForBuild(undefined)).toBe("5edma-static-dev");
+  });
+});
+
+describe("app shell (TASK-020)", () => {
+  it("has the 8 real documents and no /offline or dynamic segment", () => {
+    expect(SHELL_DOCUMENTS).toHaveLength(8);
+    expect(new Set(SHELL_DOCUMENTS).size).toBe(8);
+    expect(SHELL_DOCUMENTS).not.toContain("/");
+  });
+
+  it("resolves shell documents, the / alias and trailing slashes; rejects everything else", () => {
+    for (const d of SHELL_DOCUMENTS) expect(shellDocumentFor(d)).toBe(d);
+    expect(shellDocumentFor("/")).toBe("/classes");
+    expect(shellDocumentFor("/class/")).toBe("/class");
+    expect(shellDocumentFor("/class/attendance/")).toBe("/class/attendance");
+    expect(shellDocumentFor("/class/unknown")).toBeNull();
+    expect(shellDocumentFor("/api/x")).toBeNull();
+    expect(shellDocumentFor("/offline.html")).toBeNull();
+    expect(shellDocumentFor("")).toBeNull();
+    expect(shellDocumentFor("/constructor")).toBeNull();
+  });
+
+  it("scans HTML for chunk, css and media paths in attributes and in the RSC payload", () => {
+    const html = [
+      '<link rel="stylesheet" href="/_next/static/css/app.abc123.css?dpl=1"/>',
+      '<script src="/_next/static/chunks/main-app.js" async=""></script>',
+      '<script>self.__next_f.push([1,"[\\"static/chunks/route~1.js\\",\\"static/chunks/%5Bx%5D.js\\"]"])</script>',
+      '<script src="/_next/static/chunks/main-app.js"></script>',
+      '<a href="/_next/static/chunks/../../secret.js">x</a>',
+      "<p>static/other/file.js and plain text</p>",
+    ].join("\n");
+    expect(extractStaticAssetPaths(html)).toEqual([
+      "/_next/static/chunks/%5Bx%5D.js",
+      "/_next/static/chunks/main-app.js",
+      "/_next/static/chunks/route~1.js",
+      "/_next/static/css/app.abc123.css",
+    ]);
+    expect(extractStaticAssetPaths("")).toEqual([]);
+  });
+
+  it("scans CSS url(...) for same-origin static fonts and ignores data: and cross-origin", () => {
+    const css = `
+      @font-face { src: url(../media/cairo-arabic.woff2) format("woff2"); }
+      @font-face { src: url("../media/cairo-latin.woff2?x=1#f"); }
+      @font-face { src: url('/_next/static/media/abs.woff2'); }
+      .a { background: url(data:image/svg+xml;base64,AAAA); }
+      .b { background: url(https://fonts.gstatic.com/x.woff2); }
+      .c { background: url(/icons/192); }
+      .d { background: url(); }
+    `;
+    expect(extractCssAssetPaths(css, `${ORIGIN}/_next/static/css/app.css`)).toEqual([
+      "/_next/static/media/abs.woff2",
+      "/_next/static/media/cairo-arabic.woff2",
+      "/_next/static/media/cairo-latin.woff2",
+    ]);
+  });
+
+  it("stores only plain same-origin 200 documents (never redirects or errors)", () => {
+    const ok = { status: 200, redirected: false, url: `${ORIGIN}/classes` };
+    expect(isStorableDocument(ok, ORIGIN)).toBe(true);
+    expect(isStorableDocument({ ...ok, status: 307 }, ORIGIN)).toBe(false);
+    expect(isStorableDocument({ ...ok, status: 404 }, ORIGIN)).toBe(false);
+    expect(isStorableDocument({ ...ok, redirected: true }, ORIGIN)).toBe(false);
+    expect(isStorableDocument({ ...ok, url: "https://evil.example/classes" }, ORIGIN)).toBe(false);
+    expect(isStorableDocument({ ...ok, url: "" }, ORIGIN)).toBe(false);
   });
 });
 
